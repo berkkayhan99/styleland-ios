@@ -30,7 +30,7 @@ const config: CapacitorConfig = {
   // WebView arkası: marka kremi (#F9F5F0) — sayfa yüklenirken siyah flaş olmasın
   ios: {
     // site, Google girişinin uygulamaya dönüş yolunu bilen sürümü (1.0.1+) bu imzadan tanır
-    appendUserAgent: "StylelandIOS/1.0.2",
+    appendUserAgent: "StylelandIOS/1.0.3",
     contentInset: "never",
     backgroundColor: "#F9F5F0",
     preferredContentMode: "mobile",

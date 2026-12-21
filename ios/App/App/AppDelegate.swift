@@ -19,11 +19,50 @@ class MainViewController: CAPBridgeViewController {
 /// Yerel "Apple ile giriş" (iPhone'un kendi penceresi, Face ID). Web karşılığı: src/components/oauth-buttons.tsx →
 /// /api/auth/oauth/apple/native. Sunucu nonce verir; Apple'ın authorizationCode'u sunucuda paket kimliğiyle takas edilir.
 @objc(StyleAuthPlugin)
-public class StyleAuthPlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
+public class StyleAuthPlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding, ASWebAuthenticationPresentationContextProviding {
     public let identifier = "StyleAuthPlugin"
     public let jsName = "StyleAuth"
-    public let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "appleSignIn", returnType: CAPPluginReturnPromise)]
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "appleSignIn", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "googleSignIn", returnType: CAPPluginReturnPromise),
+    ]
     private var pending: CAPPluginCall?
+    private var webSession: ASWebAuthenticationSession?
+
+    /// Google ile giriş (1.0.3): Safari uygulamasına çıkmadan, uygulamanın üstünde açılan sistem giriş penceresi
+    /// (ASWebAuthenticationSession — App Store 4.0). Google, WebView içinde girişe izin vermez. Pencere yalnız
+    /// accounts.google.com ile başlar; Styleland sunucusu sonunda app.styleland.social://oauth/google?state&code
+    /// adresine yönlendirince pencere kapanır ve adres web tarafına döner (oauth-buttons.tsx → callback, resume=ios).
+    @objc func googleSignIn(_ call: CAPPluginCall) {
+        guard let raw = call.getString("url"), let url = URL(string: raw), url.scheme == "https", url.host == "accounts.google.com" else {
+            call.reject("geçersiz adres")
+            return
+        }
+        DispatchQueue.main.async {
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: "app.styleland.social") { [weak self] callback, error in
+                self?.webSession = nil
+                if let callback = callback {
+                    call.resolve(["url": callback.absoluteString])
+                } else if let e = error as? ASWebAuthenticationSessionError, e.code == .canceledLogin {
+                    call.reject("canceled")
+                } else {
+                    call.reject(error?.localizedDescription ?? "Google girişi tamamlanmadı")
+                }
+            }
+            session.presentationContextProvider = self
+            // Safari çerezleri paylaşılır: kullanıcı Safari'de Google'a girmişse hesabını hazır bulur
+            session.prefersEphemeralWebBrowserSession = false
+            self.webSession = session
+            if !session.start() {
+                self.webSession = nil
+                call.reject("Google girişi başlatılamadı")
+            }
+        }
+    }
+
+    public func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        bridge?.viewController?.view.window ?? ASPresentationAnchor()
+    }
 
     @objc func appleSignIn(_ call: CAPPluginCall) {
         guard let nonce = call.getString("nonce"), !nonce.isEmpty else {
