@@ -1,0 +1,105 @@
+// App Store incelemesine gönderme (App Store Connect API). SEND != "true" ise yalnız okur ve durumu yazar.
+// Bu deponun günlükleri HERKESE AÇIKTIR: inceleme notu, demo hesabı ve gizli değerler ASLA yazdırılmaz.
+import crypto from "node:crypto";
+
+const APP_ID = "6850149667";
+const { APP_STORE_CONNECT_ISSUER_ID: iss, APP_STORE_CONNECT_KEY_IDENTIFIER: kid, APP_STORE_CONNECT_PRIVATE_KEY: pem, VERSION, BUILD, SEND } = process.env;
+if (!iss || !kid || !pem) throw new Error("App Store Connect gizlileri eksik");
+if (!/^\d+\.\d+\.\d+$/.test(VERSION ?? "") || !/^\d+$/.test(BUILD ?? "")) throw new Error("sürüm / yapı geçersiz");
+const send = SEND === "true";
+
+const b64u = (b) => Buffer.from(b).toString("base64url");
+function jwt() {
+  const now = Math.floor(Date.now() / 1000);
+  const x = `${b64u(JSON.stringify({ alg: "ES256", kid, typ: "JWT" }))}.${b64u(JSON.stringify({ iss, iat: now, exp: now + 900, aud: "appstoreconnect-v1" }))}`;
+  return `${x}.${b64u(crypto.sign("sha256", Buffer.from(x), { key: pem.replace(/\\n/g, "\n"), dsaEncoding: "ieee-p1363" }))}`;
+}
+async function api(method, path, body) {
+  const r = await fetch(`https://api.appstoreconnect.apple.com${path}`, {
+    method,
+    headers: { authorization: `Bearer ${jwt()}`, "content-type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await r.text();
+  const j = text ? JSON.parse(text) : {};
+  if (!r.ok) {
+    const flat = (j.errors ?? []).flatMap((e) => [e, ...Object.values(e.meta?.associatedErrors ?? {}).flat()]);
+    throw new Error(`${method} ${path.split("?")[0]} → ${r.status}: ${flat.map((e) => `${e.code}: ${e.detail ?? e.title}`).join(" | ")}`);
+  }
+  return j;
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const st = (v) => v.attributes.appVersionState ?? v.attributes.appStoreState;
+const versions = async () => (await api("GET", `/v1/apps/${APP_ID}/appStoreVersions?filter[platform]=IOS&limit=10`)).data;
+const EDITABLE = ["PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "INVALID_BINARY"];
+
+let list = await versions();
+for (const v of list) console.log(`sürüm ${v.attributes.versionString}: ${st(v)} (yayın: ${v.attributes.releaseType})`);
+const subs = (await api("GET", `/v1/reviewSubmissions?filter[app]=${APP_ID}&filter[platform]=IOS&limit=20`)).data;
+for (const s of subs) console.log(`gönderim ${s.attributes.submittedDate ?? "-"}: ${s.attributes.state}`);
+
+const build = (await api("GET", `/v1/builds?filter[app]=${APP_ID}&filter[version]=${BUILD}&filter[preReleaseVersion.version]=${VERSION}&limit=5`)).data[0];
+console.log(`yapı ${VERSION} (${BUILD}): ${build ? `${build.attributes.processingState}, süresi dolmuş: ${build.attributes.expired}` : "YOK"}`);
+
+const info = (await api("GET", `/v1/apps/${APP_ID}/appInfos?limit=5`)).data;
+for (const i of info) {
+  const a = await api("GET", `/v1/appInfos/${i.id}/ageRatingDeclaration`).catch(() => null);
+  console.log(`yaş derecesi ${i.attributes.appStoreAgeRating} (${i.attributes.state ?? i.attributes.appStoreState})`);
+  if (a?.data) console.log(`  beyan: ${Object.entries(a.data.attributes).filter(([, x]) => x !== null && x !== "NONE" && x !== false).map(([k, x]) => `${k}=${x}`).join(", ")}`);
+}
+
+let v = list.find((x) => EDITABLE.includes(st(x)) || ["WAITING_FOR_REVIEW", "IN_REVIEW"].includes(st(x)));
+if (v) {
+  const d = await api("GET", `/v1/appStoreVersions/${v.id}/appStoreReviewDetail`).catch(() => null);
+  console.log(`inceleme bilgisi: not ${d?.data?.attributes.notes?.length ?? 0} karakter, demo hesap ${d?.data?.attributes.demoAccountRequired ? "var" : "yok"}`);
+}
+if (!send) {
+  console.log("YALNIZ OKUMA: hiçbir şey değiştirilmedi");
+  process.exit(0);
+}
+
+if (!build || build.attributes.processingState !== "VALID" || build.attributes.expired) throw new Error("yapı hazır değil");
+if (!v) throw new Error("düzenlenebilir ya da incelemede sürüm yok (1.0.2 onaylanmış olabilir): elle karar gerekli");
+if (st(v) === "IN_REVIEW") throw new Error("Apple şu an sürümü inceliyor: geri çekilmedi, elle karar gerekli");
+
+// 1) incelemedeki gönderimi geri çek
+if (st(v) === "WAITING_FOR_REVIEW") {
+  for (const s of subs.filter((x) => x.attributes.state === "WAITING_FOR_REVIEW")) {
+    await api("PATCH", `/v1/reviewSubmissions/${s.id}`, { data: { type: "reviewSubmissions", id: s.id, attributes: { canceled: true } } });
+    console.log("incelemedeki gönderim geri çekildi");
+  }
+  for (let i = 0; i < 40 && !EDITABLE.includes(st(v)); i++) {
+    await sleep(15_000);
+    v = (await versions()).find((x) => x.id === v.id);
+  }
+  console.log(`sürüm durumu: ${st(v)}`);
+  if (!EDITABLE.includes(st(v))) throw new Error("sürüm düzenlenebilir hale gelmedi");
+}
+
+// 2) sürüm adı ve yapı
+if (v.attributes.versionString !== VERSION) {
+  await api("PATCH", `/v1/appStoreVersions/${v.id}`, { data: { type: "appStoreVersions", id: v.id, attributes: { versionString: VERSION } } });
+  console.log(`sürüm adı: ${VERSION}`);
+}
+await api("PATCH", `/v1/appStoreVersions/${v.id}/relationships/build`, { data: { type: "builds", id: build.id } });
+console.log(`yapı bağlandı: ${BUILD}`);
+
+// 3) inceleme notuna ek (içerik yazdırılmaz)
+const NOTE = `\n\nVersion ${VERSION}: Messages now include one-to-one voice calls (phone icon in a chat); the microphone is used only during a call and nothing is recorded. AI features and messages have a free daily limit that resets at midnight. There is no paid content, purchase or subscription in this version.`;
+const det = (await api("GET", `/v1/appStoreVersions/${v.id}/appStoreReviewDetail`)).data;
+if (det && !(det.attributes.notes ?? "").includes("one-to-one voice calls")) {
+  const notes = (det.attributes.notes ?? "") + NOTE;
+  if (notes.length > 4000) throw new Error("inceleme notu 4000 karakteri aşıyor");
+  await api("PATCH", `/v1/appStoreReviewDetails/${det.id}`, { data: { type: "appStoreReviewDetails", id: det.id, attributes: { notes } } });
+  console.log("inceleme notu güncellendi");
+}
+
+// 4) gönder (yalnız uygulama sürümü; abonelik ürünleri eklenmez)
+let sub = (await api("GET", `/v1/reviewSubmissions?filter[app]=${APP_ID}&filter[platform]=IOS&filter[state]=READY_FOR_REVIEW&limit=5`)).data[0];
+if (!sub) sub = (await api("POST", "/v1/reviewSubmissions", { data: { type: "reviewSubmissions", attributes: { platform: "IOS" }, relationships: { app: { data: { type: "apps", id: APP_ID } } } } })).data;
+const items = (await api("GET", `/v1/reviewSubmissions/${sub.id}/items?limit=20`)).data;
+if (!items.length) await api("POST", "/v1/reviewSubmissionItems", { data: { type: "reviewSubmissionItems", relationships: { reviewSubmission: { data: { type: "reviewSubmissions", id: sub.id } }, appStoreVersion: { data: { type: "appStoreVersions", id: v.id } } } } });
+await api("PATCH", `/v1/reviewSubmissions/${sub.id}`, { data: { type: "reviewSubmissions", id: sub.id, attributes: { submitted: true } } });
+await sleep(10_000);
+list = await versions();
+for (const x of list) console.log(`SONUÇ sürüm ${x.attributes.versionString}: ${st(x)}`);

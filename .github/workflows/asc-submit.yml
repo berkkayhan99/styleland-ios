@@ -1,0 +1,33 @@
+# App Store incelemesi: durumu oku ya da sürümü incelemeye gönder (scripts/asc-submit.mjs). Yalnız elle.
+# Günlük herkese açıktır; betik inceleme notunu, demo hesabını ve gizli değerleri yazdırmaz.
+name: App Store incelemesi
+
+on:
+  workflow_dispatch:
+    inputs:
+      surum: { description: "Sürüm, ör. 1.0.3", type: string, required: true }
+      yapi: { description: "Yapı numarası", type: string, required: true }
+      gonder: { description: "İncelemeye gönder (kapalıysa yalnız okur)", type: boolean, default: false }
+
+permissions:
+  contents: read
+
+concurrency: asc-submit
+
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: App Store Connect
+        env:
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          VERSION: ${{ inputs.surum }}
+          BUILD: ${{ inputs.yapi }}
+          SEND: ${{ inputs.gonder }}
+        run: node scripts/asc-submit.mjs

@@ -8,6 +8,8 @@
 	<string>Styleland, konumunu yalnızca uygulamayı kullanırken, bulunduğun yerin hava durumuna göre kombin önermek için kullanır; arka planda konum izlemez.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Muadil Bul ve Dolabım için ürün fotoğrafı, Üzerimde Dene için boy fotoğrafı ve gönderi fotoğrafı çekmek amacıyla kamerayı kullanır.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Mesajlardaki sesli aramada sesini karşı tarafa iletmek için mikrofonu kullanır; ses kaydedilmez.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Muadil Bul, Dolabım, Üzerimde Dene ve gönderiler için galeriden seçtiğin fotoğrafı kullanır.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
