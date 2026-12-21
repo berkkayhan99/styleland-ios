@@ -75,10 +75,11 @@ PY
 }
 
 shoot 1-akis "/" 35
-shoot 2-sasirt-beni "/surprise"
-shoot 3-muadil-bul "/finder"
-shoot 4-markalar "/brands"
-shoot 5-giris "/login"
+# App Store ekran görüntüleri: girişsiz açılan, başka marka adı içermeyen sayfalar
+shoot 2-kesfet "/kesfet" 35
+shoot 3-gonderi "/p/p7" 35
+shoot 4-profil "/u/selin.atelier" 35
+shoot 5-akis "/akis" 35
 
 # Çökme/hata kaydı (bilgi amaçlı)
 xcrun simctl spawn "$UDID" log show --last 10m --style compact \
