@@ -1,6 +1,7 @@
 import UIKit
 import Capacitor
 import SafariServices
+import AuthenticationServices
 
 /// Ana görünüm (Main.storyboard): sol kenardan kaydırarak geri / sağdan ileri gitme açık,
 /// Safari'deki gibi. Uygulama içi sayfa geçişleri de tarayıcı geçmişine yazıldığından hareket onları izler.
@@ -10,6 +11,65 @@ class MainViewController: CAPBridgeViewController {
         webView?.allowsBackForwardNavigationGestures = true
         // ortak sepet: uygulama içi mağaza tarayıcısı (aşağıda StyleShopPlugin)
         bridge?.registerPluginInstance(StyleShopPlugin())
+        // yerel Apple ile giriş (aşağıda StyleAuthPlugin)
+        bridge?.registerPluginInstance(StyleAuthPlugin())
+    }
+}
+
+/// Yerel "Apple ile giriş" (iPhone'un kendi penceresi, Face ID). Web karşılığı: src/components/oauth-buttons.tsx →
+/// /api/auth/oauth/apple/native. Sunucu nonce verir; Apple'ın authorizationCode'u sunucuda paket kimliğiyle takas edilir.
+@objc(StyleAuthPlugin)
+public class StyleAuthPlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
+    public let identifier = "StyleAuthPlugin"
+    public let jsName = "StyleAuth"
+    public let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "appleSignIn", returnType: CAPPluginReturnPromise)]
+    private var pending: CAPPluginCall?
+
+    @objc func appleSignIn(_ call: CAPPluginCall) {
+        guard let nonce = call.getString("nonce"), !nonce.isEmpty else {
+            call.reject("nonce yok")
+            return
+        }
+        DispatchQueue.main.async {
+            self.pending = call
+            let request = ASAuthorizationAppleIDProvider().createRequest()
+            request.requestedScopes = [.fullName, .email]
+            request.nonce = nonce
+            let controller = ASAuthorizationController(authorizationRequests: [request])
+            controller.delegate = self
+            controller.presentationContextProvider = self
+            controller.performRequests()
+        }
+    }
+
+    public func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+        bridge?.viewController?.view.window ?? ASPresentationAnchor()
+    }
+
+    public func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
+        guard let call = pending else { return }
+        pending = nil
+        guard let cred = authorization.credential as? ASAuthorizationAppleIDCredential,
+              let data = cred.authorizationCode, let code = String(data: data, encoding: .utf8)
+        else {
+            call.reject("Apple kodu alınamadı")
+            return
+        }
+        call.resolve([
+            "code": code,
+            "givenName": cred.fullName?.givenName ?? "",
+            "familyName": cred.fullName?.familyName ?? "",
+        ])
+    }
+
+    public func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
+        guard let call = pending else { return }
+        pending = nil
+        if let e = error as? ASAuthorizationError, e.code == .canceled {
+            call.reject("canceled")
+        } else {
+            call.reject(error.localizedDescription)
+        }
     }
 }
 
