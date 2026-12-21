@@ -17,6 +17,18 @@
 	</dict>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<!-- Google ile giriş Safari'de yapılır, kod bu adresle uygulamaya döner (SceneDelegate.swift) -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>app.styleland.social.oauth</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>app.styleland.social</string>
+			</array>
+		</dict>
+	</array>
 	<key>CAPACITOR_DEBUG</key>
 	<string>$(CAPACITOR_DEBUG)</string>
 	<key>CFBundleDevelopmentRegion</key>

@@ -12,13 +12,50 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window?.makeKeyAndVisible()
 
         SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)
+        // uygulama kapalıyken Google dönüş adresiyle açıldıysa
+        if let url = connectionOptions.urlContexts.first?.url, Self.isGoogleReturn(url) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in self?.resumeGoogle(url) }
+        }
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        if let url = URLContexts.first?.url, Self.isGoogleReturn(url) {
+            resumeGoogle(url)
+            return
+        }
         SceneDelegateProxy.shared.scene(scene, openURLContexts: URLContexts)
     }
 
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
         SceneDelegateProxy.shared.scene(scene, continue: userActivity)
+    }
+
+    // MARK: - Google ile giriş dönüşü
+    // Google, uygulama içi tarayıcıdan (WebView) girişi engeller. Giriş Safari'de yapılır; Styleland sunucusu kodu
+    // app.styleland.social://oauth/google?state=…&code=… adresiyle uygulamaya geri verir. Burada o kod, girişin
+    // başladığı WebView'e (state çerezi orada) sunucunun geri dönüş adresiyle yüklenir ve oturum uygulamada açılır.
+    // Android karşılığı: MainActivity.java. Sunucu: src/app/api/auth/oauth/[provider]/callback/route.ts (resume=ios).
+
+    static func isGoogleReturn(_ url: URL) -> Bool {
+        url.scheme == "app.styleland.social" && url.host == "oauth" && url.path == "/google"
+    }
+
+    private func resumeGoogle(_ url: URL) {
+        guard let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+              let state = items.first(where: { $0.name == "state" })?.value,
+              state.range(of: "^ios\\.[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil
+        else { return }
+        let code = items.first(where: { $0.name == "code" })?.value ?? ""
+        var target = URLComponents(string: "https://styleland.com.tr/api/auth/oauth/google/callback")!
+        target.queryItems = [
+            URLQueryItem(name: "state", value: state),
+            URLQueryItem(name: "code", value: code),
+            URLQueryItem(name: "resume", value: "ios"),
+        ]
+        guard let dest = target.url,
+              let bridge = window?.rootViewController as? CAPBridgeViewController,
+              let webView = bridge.webView
+        else { return }
+        webView.load(URLRequest(url: dest))
     }
 }

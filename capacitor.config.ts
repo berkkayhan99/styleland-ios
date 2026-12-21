@@ -23,10 +23,14 @@ const config: CapacitorConfig = {
     cleartext: insecure,
     errorPath: "index.html",
     // Keep third-party pages outside the native bridge. API and image requests still work.
-    allowNavigation: [],
+    // Apple ile giriş (web akışı) uygulama içinde kalır: oturum çerezi WebView'de açılır. Google WebView'i engellediği
+    // için sistem tarayıcısında yapılır ve app.styleland.social:// adresiyle geri döner (oauth-buttons.tsx).
+    allowNavigation: ["appleid.apple.com"],
   },
   // WebView arkası: marka kremi (#F9F5F0) — sayfa yüklenirken siyah flaş olmasın
   ios: {
+    // site, Google girişinin uygulamaya dönüş yolunu bilen sürümü (1.0.1+) bu imzadan tanır
+    appendUserAgent: "StylelandIOS/1.0.1",
     contentInset: "never",
     backgroundColor: "#F9F5F0",
     preferredContentMode: "mobile",
