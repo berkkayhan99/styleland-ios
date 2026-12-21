@@ -7,16 +7,11 @@
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Styleland, konumunu yalnızca uygulamayı kullanırken, bulunduğun yerin hava durumuna göre kombin önermek için kullanır; arka planda konum izlemez.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Muadil Bul ve Dolabım için ürün fotoğrafı çekmek amacıyla kamerayı kullanır.</string>
+	<string>Muadil Bul ve Dolabım için ürün fotoğrafı, Üzerimde Dene için boy fotoğrafı ve gönderi fotoğrafı çekmek amacıyla kamerayı kullanır.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Muadil Bul ve Dolabım için galeriden ürün fotoğrafı seçmene izin verir.</string>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>Geliştirme sırasında Styleland'i bu ağdaki bilgisayarda çalışan sunucudan açmak için yerel ağa bağlanır.</string>
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<key>NSAllowsLocalNetworking</key>
-		<true/>
-	</dict>
+	<string>Muadil Bul, Dolabım, Üzerimde Dene ve gönderiler için galeriden seçtiğin fotoğrafı kullanır.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Üzerimde Dene sonucunu ve kombin görsellerini istediğinde galerine kaydetmek için kullanılır.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<!-- Google ile giriş Safari'de yapılır, kod bu adresle uygulamaya döner (SceneDelegate.swift) -->
