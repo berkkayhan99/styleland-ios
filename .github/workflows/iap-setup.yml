@@ -1,0 +1,31 @@
+# Styleland Plus abonelik ürünlerini App Store Connect'te kurar (scripts/iap-setup.mjs; idempotent, tekrar çalıştırılabilir).
+# Yalnız elle: Actions → "iOS abonelik ürünleri" → Run workflow. Gizli değerler günlüğe yazılmaz.
+name: iOS abonelik ürünleri
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  iap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: İnceleme ekran görüntüsü (iPhone 6.7", /abonelik)
+        run: |
+          google-chrome --headless=new --no-sandbox --hide-scrollbars --window-size=430,932 --force-device-scale-factor=3 \
+            --user-agent="Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 StylelandIOS/1.0.3" \
+            --virtual-time-budget=8000 --screenshot=abonelik.png "https://styleland.com.tr/abonelik?onizleme=ios" || true
+          ls -l abonelik.png || true
+      - name: Ürünleri kur
+        env:
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: node scripts/iap-setup.mjs
