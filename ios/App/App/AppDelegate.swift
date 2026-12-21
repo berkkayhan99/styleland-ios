@@ -2,6 +2,7 @@ import UIKit
 import Capacitor
 import SafariServices
 import AuthenticationServices
+import StoreKit
 
 /// Ana görünüm (Main.storyboard): sol kenardan kaydırarak geri / sağdan ileri gitme açık,
 /// Safari'deki gibi. Uygulama içi sayfa geçişleri de tarayıcı geçmişine yazıldığından hareket onları izler.
@@ -13,6 +14,111 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(StyleShopPlugin())
         // yerel Apple ile giriş (aşağıda StyleAuthPlugin)
         bridge?.registerPluginInstance(StyleAuthPlugin())
+        // Styleland Plus aboneliği — App Store uygulama içi satın alma (aşağıda StyleStorePlugin)
+        bridge?.registerPluginInstance(StyleStorePlugin())
+    }
+}
+
+/// Styleland Plus — StoreKit 2 abonelik satın alma. Web karşılığı: src/lib/store-client.ts → /api/subscription/apple.
+/// Ödeme tamamen App Store'da olur; uygulama yalnız Apple'ın imzaladığı işlemi (JWS) sunucuya iletir, sunucu imzayı
+/// Apple köküne kadar doğrular. Ürünler: app.styleland.social.plus.monthly / .yearly (App Store Connect → Abonelikler).
+@objc(StyleStorePlugin)
+public class StyleStorePlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "StyleStorePlugin"
+    public let jsName = "StyleStore"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "products", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "purchase", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "restore", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "entitlements", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "manage", returnType: CAPPluginReturnPromise),
+    ]
+    private var updates: Task<Void, Never>?
+
+    /// Uygulama dışında tamamlanan işlemler (yenileme, "Satın almayı sor" onayı, iade) burada kapanır ve sayfaya bildirilir.
+    override public func load() {
+        updates = Task.detached { [weak self] in
+            for await result in Transaction.updates {
+                if case .verified(let t) = result { await t.finish() }
+                self?.notifyListeners("transaction", data: ["jws": result.jwsRepresentation])
+            }
+        }
+    }
+
+    deinit { updates?.cancel() }
+
+    /// Mağazanın yerel fiyatları: { ids: [...] } → { products: [{ id, price }] }
+    @objc func products(_ call: CAPPluginCall) {
+        let ids = call.getArray("ids", String.self) ?? []
+        Task {
+            do {
+                let list = try await Product.products(for: ids)
+                call.resolve(["products": list.map { ["id": $0.id, "price": $0.displayPrice] }])
+            } catch {
+                call.reject(error.localizedDescription)
+            }
+        }
+    }
+
+    /// { id } → { transactions: [jws] } | { cancelled: true } | { pending: true }
+    @objc func purchase(_ call: CAPPluginCall) {
+        guard let id = call.getString("id"), id.hasPrefix("app.styleland.social.plus.") else {
+            call.reject("Geçersiz ürün")
+            return
+        }
+        Task {
+            do {
+                guard let product = try await Product.products(for: [id]).first else {
+                    call.reject("Abonelik App Store'da şu an bulunamadı. Biraz sonra tekrar dener misin?")
+                    return
+                }
+                let result = try await product.purchase()
+                switch result {
+                case .success(let verification):
+                    if case .verified(let t) = verification { await t.finish() }
+                    call.resolve(["transactions": [verification.jwsRepresentation]])
+                case .userCancelled:
+                    call.resolve(["cancelled": true])
+                case .pending:
+                    call.resolve(["pending": true])
+                @unknown default:
+                    call.resolve(["cancelled": true])
+                }
+            } catch {
+                call.reject(error.localizedDescription)
+            }
+        }
+    }
+
+    /// "Satın alımları geri yükle": App Store ile eşitler (gerekirse Apple Kimliği sorar), geçerli abonelikleri döndürür.
+    @objc func restore(_ call: CAPPluginCall) {
+        Task {
+            try? await AppStore.sync()
+            call.resolve(["transactions": await Self.current()])
+        }
+    }
+
+    /// Sessiz eşitleme (açılışta): yalnız cihazdaki geçerli abonelikler, hiçbir pencere açmaz.
+    @objc func entitlements(_ call: CAPPluginCall) {
+        Task { call.resolve(["transactions": await Self.current()]) }
+    }
+
+    private static func current() async -> [String] {
+        var out: [String] = []
+        for await r in Transaction.currentEntitlements { out.append(r.jwsRepresentation) }
+        return out
+    }
+
+    /// Apple'ın abonelik yönetimi/iptal penceresi.
+    @objc func manage(_ call: CAPPluginCall) {
+        Task { @MainActor in
+            if let scene = self.bridge?.viewController?.view.window?.windowScene {
+                try? await AppStore.showManageSubscriptions(in: scene)
+            } else if let url = URL(string: "https://apps.apple.com/account/subscriptions") {
+                await UIApplication.shared.open(url)
+            }
+            call.resolve()
+        }
     }
 }
 
