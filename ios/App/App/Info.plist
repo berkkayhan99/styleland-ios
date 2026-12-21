@@ -4,6 +4,8 @@
 <dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Styleland, bulunduğun yerin hava durumuna göre kombin önermek için konumunu kullanır.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Styleland, konumunu yalnızca uygulamayı kullanırken, bulunduğun yerin hava durumuna göre kombin önermek için kullanır; arka planda konum izlemez.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Muadil Bul ve Dolabım için ürün fotoğrafı çekmek amacıyla kamerayı kullanır.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
