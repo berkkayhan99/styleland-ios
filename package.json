@@ -1,0 +1,17 @@
+{
+  "name": "styleland-ios",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Styleland iOS kabuğu (Capacitor). Uygulama https://styleland.com.tr adresini açar; asıl kod ayrı ve gizli depoda.",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@capacitor/core": "8.6.3",
+    "@capacitor/ios": "8.6.3",
+    "@capacitor/geolocation": "8.2.6",
+    "@capacitor/status-bar": "8.0.4"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.3",
+    "typescript": "5.9.3"
+  }
+}

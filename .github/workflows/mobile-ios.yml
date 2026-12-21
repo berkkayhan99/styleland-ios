@@ -1,0 +1,226 @@
+# Styleland – iOS bulut derleme (GitHub Actions macOS, Xcode 26; Mac gerekmez)
+#
+# - ios-simulator: uygulamayı derler, en yeni iOS'taki en büyük iPhone simülatöründe açar, birkaç sayfanın
+#                  ekran görüntüsünü alır (6.9" = App Store boyutu) ve çökme kontrol eder.
+# - ios-release:   imzalı .ipa üretir ve App Store Connect'e (TestFlight) yükler.
+#                  Tetikleme: Actions → iOS → Run workflow (yükle = evet) ya da `ios-v1.0.0` gibi bir etiket.
+#                  Gerekli secrets: APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_KEY_IDENTIFIER,
+#                  APP_STORE_CONNECT_PRIVATE_KEY, CERTIFICATE_PRIVATE_KEY → kurulum: scripts/ios-imza-kur.ps1
+#                  (README.md).
+#
+# Bu depo herkese açık (styleland-ios): GitHub'ın macOS sunucuları herkese açık depolarda ücretsizdir. Sitenin asıl kodu
+# ayrı ve gizli depoda (berkkayhan99/styleland); burada yalnızca iOS kabuğu var. Yalnızca etiketle ya da elle çalışır.
+name: iOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      yukle:
+        description: "İmzala ve App Store Connect'e (TestFlight) yükle"
+        type: boolean
+        default: false
+      imzasiz_ipa:
+        description: "İmzasız .ipa üret (ücretsiz Apple Kimliği + Sideloadly ile kendi iPhone'una kurmak için)"
+        type: boolean
+        default: false
+      surum:
+        description: "Sürüm (MARKETING_VERSION), ör. 1.0.0"
+        type: string
+        default: "1.0.0"
+  # Simülatör testi için: Actions → iOS → Run workflow. Etiket (ios-v*) ile yayın yüklemesi.
+  push:
+    tags: ["ios-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  ios-simulator:
+    name: iOS · simülatör testi
+    if: ${{ !startsWith(github.ref, 'refs/tags/') && !inputs.yukle && !inputs.imzasiz_ipa }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Kodu al
+        uses: actions/checkout@v4
+
+      - name: Node 24 kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Bağımlılıkları kur
+        run: npm ci --ignore-scripts
+
+      - name: Capacitor → iOS
+        run: npx cap sync ios
+
+      - name: Xcode sürümü
+        run: xcodebuild -version
+
+      - name: Simülatör için derle
+        run: |
+          mkdir -p build
+          if ! xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+              -destination 'generic/platform=iOS Simulator' -derivedDataPath build/ios-sim \
+              CODE_SIGNING_ALLOWED=NO build > build/ios-sim.log 2>&1; then
+            grep -E "error:" -A3 build/ios-sim.log | head -n 80 || true
+            tail -n 40 build/ios-sim.log
+            exit 1
+          fi
+          tail -n 3 build/ios-sim.log
+
+      - name: Simülatörde aç + ekran görüntüleri
+        run: bash scripts/mobile/ios-sim-smoke.sh build/ios-sim/Build/Products/Debug-iphonesimulator/App.app mobil-cikti/ios
+
+      - name: Ekran görüntülerini kaydet
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator
+          path: |
+            mobil-cikti/ios
+            build/ios-sim.log
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # Geliştirici üyeliği olmadan test: imzasız .ipa → kullanıcı Sideloadly/AltStore ile kendi (ücretsiz) Apple
+  # Kimliğiyle imzalayıp kablo ile kurar. Ücretsiz imza 7 gün geçerlidir.
+  ios-unsigned-ipa:
+    name: iOS · imzasız .ipa (yan yükleme)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.imzasiz_ipa && !inputs.yukle }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Kodu al
+        uses: actions/checkout@v4
+
+      - name: Node 24 kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Bağımlılıkları kur
+        run: npm ci --ignore-scripts
+
+      - name: Capacitor → iOS
+        run: npx cap sync ios
+
+      - name: Cihaz için derle (imzasız Release)
+        run: |
+          mkdir -p build
+          sed -i '' -E "s/MARKETING_VERSION = [^;]+;/MARKETING_VERSION = ${SURUM:-1.0.0};/g; s/CURRENT_PROJECT_VERSION = [^;]+;/CURRENT_PROJECT_VERSION = $GITHUB_RUN_NUMBER;/g" ios/App/App.xcodeproj/project.pbxproj
+          if ! xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+              -destination 'generic/platform=iOS' -derivedDataPath build/ios-dev \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > build/ios-dev.log 2>&1; then
+            grep -E "error:" -A3 build/ios-dev.log | head -n 80 || true
+            tail -n 40 build/ios-dev.log
+            exit 1
+          fi
+          tail -n 3 build/ios-dev.log
+        env:
+          SURUM: ${{ inputs.surum }}
+
+      - name: .ipa paketle
+        run: |
+          rm -rf ipa && mkdir -p ipa/Payload
+          cp -R build/ios-dev/Build/Products/Release-iphoneos/App.app ipa/Payload/
+          (cd ipa && zip -qry ../Styleland-imzasiz.ipa Payload)
+          ls -lh Styleland-imzasiz.ipa
+
+      - name: .ipa dosyasını sakla
+        uses: actions/upload-artifact@v4
+        with:
+          name: styleland-imzasiz-ipa
+          path: Styleland-imzasiz.ipa
+          retention-days: 14
+
+  ios-release:
+    name: iOS · imzala + App Store Connect'e yükle
+    if: ${{ startsWith(github.ref, 'refs/tags/ios-v') || (github.event_name == 'workflow_dispatch' && inputs.yukle) }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    concurrency: ios-release
+    env:
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+      APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+      CERTIFICATE_PRIVATE_KEY: ${{ secrets.CERTIFICATE_PRIVATE_KEY }}
+      BUNDLE_ID: app.styleland.social
+      SURUM: ${{ inputs.surum }}
+    steps:
+      - name: Gizli anahtarlar tanımlı mı?
+        run: |
+          missing=""
+          for v in APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_KEY_IDENTIFIER APP_STORE_CONNECT_PRIVATE_KEY CERTIFICATE_PRIVATE_KEY; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Eksik GitHub secret:$missing. Kurulum: scripts/ios-imza-kur.ps1 -Repo berkkayhan99/styleland-ios"
+            exit 1
+          fi
+
+      - name: Kodu al
+        uses: actions/checkout@v4
+
+      - name: Node 24 kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Bağımlılıkları kur
+        run: npm ci --ignore-scripts
+
+      - name: Capacitor → iOS
+        run: npx cap sync ios
+
+      - name: Python kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Codemagic CLI araçlarını kur (imzalama + yükleme)
+        run: pip install codemagic-cli-tools
+
+      - name: Sürüm ve yapı numarası
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/ios-v* ]]; then VERSION="${GITHUB_REF_NAME#ios-v}"; else VERSION="${SURUM:-1.0.0}"; fi
+          if ! [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then echo "::error::Geçersiz sürüm: $VERSION"; exit 1; fi
+          BUILD="$GITHUB_RUN_NUMBER"
+          sed -i '' -E "s/MARKETING_VERSION = [^;]+;/MARKETING_VERSION = $VERSION;/g; s/CURRENT_PROJECT_VERSION = [^;]+;/CURRENT_PROJECT_VERSION = $BUILD;/g" ios/App/App.xcodeproj/project.pbxproj
+          echo "Styleland iOS $VERSION ($BUILD)" | tee -a "$GITHUB_STEP_SUMMARY"
+          xcodebuild -version
+
+      # Sertifika, CERTIFICATE_PRIVATE_KEY ile bir kez oluşturulur; sonraki çalıştırmalar aynı sertifikayı bulup kullanır.
+      - name: İmzalama dosyaları (dağıtım sertifikası + App Store profili)
+        run: |
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
+          keychain add-certificates
+          xcode-project use-profiles --project ios/App/App.xcodeproj
+
+      - name: .ipa derle
+        run: xcode-project build-ipa --project ios/App/App.xcodeproj --scheme App
+
+      - name: App Store Connect'e yükle (TestFlight)
+        run: |
+          IPA=$(find . -path ./node_modules -prune -o -name "*.ipa" -print | head -n 1)
+          if [ -z "$IPA" ]; then echo "::error::.ipa bulunamadı"; exit 1; fi
+          echo "IPA=$IPA" >> "$GITHUB_ENV"
+          app-store-connect publish --path "$IPA"
+          echo "Yüklendi: App Store Connect → TestFlight'ta işlenince (10–30 dk) görünür." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: .ipa dosyasını sakla
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: ${{ env.IPA }}
+          retention-days: 7
+
+      - name: Anahtar zincirini geri al
+        if: always()
+        run: keychain use-login || true

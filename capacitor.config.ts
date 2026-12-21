@@ -1,0 +1,44 @@
+import type { CapacitorConfig } from "@capacitor/cli";
+
+/**
+ * Styleland native shells (iOS + Android) from the same Next.js codebase.
+ *
+ * The app needs server features (AI vision / alternatives API routes), so the native
+ * WebView loads the deployed web app (Cloudflare Workers free plan). `mobile-shell/` is the bundled
+ * offline fallback page shown if the network is unavailable at launch.
+ *
+ *   CAP_SERVER_URL=https://styleland.com.tr npx cap sync
+ *   Local dev on the Android emulator: CAP_SERVER_URL=http://10.0.2.2:3000 npx cap run android
+ *   Local dev on the iOS simulator (macOS): CAP_SERVER_URL=http://localhost:3000 npx cap run ios
+ */
+const serverUrl = process.env.CAP_SERVER_URL ?? "https://styleland.com.tr";
+const insecure = serverUrl.startsWith("http://");
+
+const config: CapacitorConfig = {
+  appId: "com.styleland.app",
+  appName: "Styleland",
+  webDir: "mobile-shell",
+  server: {
+    url: serverUrl,
+    cleartext: insecure,
+    errorPath: "index.html",
+    // Keep third-party pages outside the native bridge. API and image requests still work.
+    allowNavigation: [],
+  },
+  // WebView arkası: marka kremi (#F9F5F0) — sayfa yüklenirken siyah flaş olmasın
+  ios: {
+    contentInset: "never",
+    backgroundColor: "#F9F5F0",
+    preferredContentMode: "mobile",
+  },
+  android: {
+    appendUserAgent: "StylelandAndroid/1.0.2",
+    backgroundColor: "#F9F5F0",
+    allowMixedContent: insecure,
+  },
+  plugins: {
+    StatusBar: { overlaysWebView: true, style: "DEFAULT" },
+  },
+};
+
+export default config;

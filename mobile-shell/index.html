@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Styleland</title>
+    <style>
+      :root { --bg: #f9f5f0; --fg: #171412; --muted: #655e58; --accent: #650f20; }
+      html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); }
+      body {
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+        font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        padding: env(safe-area-inset-top) 24px env(safe-area-inset-bottom); text-align: center;
+      }
+      .mark { font-family: "Cormorant Garamond", Georgia, serif; font-size: 44px; letter-spacing: .32em; padding-left: .32em; }
+      p { color: var(--muted); margin: 0; max-width: 280px; }
+      button { margin-top: 10px; border: 0; border-radius: 999px; padding: 11px 26px; background: var(--accent); color: #fff; font: inherit; }
+      button[disabled] { opacity: .6; }
+      .hint { font-size: 13px; min-height: 1.5em; }
+      @media (prefers-color-scheme: dark) {
+        :root { --bg: #17110c; --fg: #f5efe8; --muted: #b8ab9e; --accent: #9b2a3d; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="mark">Styleland</div>
+    <p>Bağlantı yok. İnternet gelince Styleland kendiliğinden açılır.</p>
+    <button id="retry" type="button">Tekrar dene</button>
+    <p class="hint" id="hint" aria-live="polite"></p>
+    <script>
+      // Çevrimdışı ekranı: bağlantı gelince (online olayı ya da 8 sn'de bir sessiz kontrol) siteyi kendisi açar;
+      // kullanıcı ekranda takılı kalmaz. Kontrol hafif: sağlık ucuna tek istek, 6 sn zaman aşımı.
+      (function () {
+        var HOME = "https://styleland.com.tr/";
+        var btn = document.getElementById("retry");
+        var hint = document.getElementById("hint");
+        var busy = false;
+        function check(manual) {
+          if (busy) return;
+          busy = true;
+          if (manual) { btn.disabled = true; hint.textContent = "Bağlanıyor…"; }
+          var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+          var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 6000);
+          // no-cors: bu sayfa uygulamanın içinden (başka kaynak) açılır; yanıt okunmaz, yalnızca sunucuya ulaşılıp ulaşılmadığı bakılır
+          fetch(HOME + "api/health", { mode: "no-cors", cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
+            .then(function () { location.replace(HOME); })
+            .catch(function () { if (manual) hint.textContent = "Hâlâ bağlantı yok. Biraz sonra tekrar dene."; })
+            .then(function () { clearTimeout(timer); busy = false; btn.disabled = false; });
+        }
+        btn.addEventListener("click", function () { check(true); });
+        window.addEventListener("online", function () { check(false); });
+        setInterval(function () { if (!document.hidden) check(false); }, 8000);
+      })();
+    </script>
+  </body>
+</html>

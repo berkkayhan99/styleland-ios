@@ -1,0 +1,7 @@
+node_modules/
+build/
+mobil-cikti/
+*.ipa
+*.p8
+*.pem
+.DS_Store
