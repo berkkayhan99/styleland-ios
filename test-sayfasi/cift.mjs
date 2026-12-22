@@ -15,7 +15,7 @@ const srv = http.createServer(async (q, a) => {
   if (u.pathname === "/api/calls" && q.method === "GET") return send({ token: me, socket: "/api/call-socket", ice: [] });
   if (u.pathname === "/api/calls") {
     const to = me === "a" ? "b" : "a", id = crypto.randomUUID(), at = Date.now();
-    call = { id, from: me, to }; delete own.a; delete own.b;
+    call = { id, from: me, to, at }; delete own.a; delete own.b;
     push(to, { t: "incoming", call: { id, conv: "c1", peer: peers[me], at } });
     return send({ call: { id, conv: "c1", peer: peers[to], at }, logToken: "t" });
   }
@@ -26,11 +26,14 @@ const srv = http.createServer(async (q, a) => {
 new WebSocketServer({ server: srv, path: "/api/call-socket" }).on("connection", (ws, q) => {
   const u = new URL(q.url, "http://x").searchParams.get("t"), o = u === "a" ? "b" : "a";
   socks[u].add(ws); ws.on("close", () => socks[u].delete(ws)); ws.send(JSON.stringify({ t: "hello" }));
+  // gerçek hat gibi: çalan arama sonradan bağlanana da iletilir
+  if (call?.to === u && !call.done) ws.send(JSON.stringify({ t: "incoming", call: { id: call.id, conv: "c1", peer: peers[call.from], at: call.at } }));
   ws.on("message", (d) => {
     const s = String(d); if (s === "ping") return ws.send("pong");
     const m = JSON.parse(s); if (!call || m.id !== call.id) return;
     if (m.t !== "ice") say("ileti", u, m.t);
     if (m.t === "bind") { if (u === call.from) own[u] = ws; return; }
+    if (/^(accept|decline|end)$/.test(m.t)) call.done = true;
     if (m.t === "accept") { own[u] = ws; return push(o, { t: "accepted", id: m.id }, own[o]); }
     if (m.t === "decline") return push(o, { t: "end", id: m.id, r: "declined" });
     if (m.t === "end") return push(o, { t: "end", id: m.id, r: "hangup" });

@@ -104,7 +104,9 @@ if [ -f test-sayfasi/cift.html ]; then
     local yon="$1" ek="$2"; shift 2
     node test-sayfasi/cift.mjs test-sayfasi/cift.html "$CIFT" 8098 "$yon" > /dev/null &
     local n=$!
-    sleep 5
+    xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
+    # Chrome hazır olmadan uygulama aramasın
+    for i in $(seq 1 60); do tail -n 1 "$CIFT" | grep -q "hazır" && break; sleep 1; done
     python3 - "$CONFIG" "http://localhost:8098/?me=a$ek" <<'PY'
 import json, sys
 cfg = json.load(open(sys.argv[1])); cfg.setdefault("server", {})["url"] = sys.argv[2]
@@ -124,10 +126,10 @@ PY
   cift gelen "&yanit=ac" -callNoKit YES
   # iPhone'un kendi arama ekranı (CallKit): simülatörde görüldüğü kadar, yalnız ekran görüntüsü
   node test-sayfasi/cift.mjs test-sayfasi/cift.html "$OUT/callkit-rapor.txt" 8098 gelen > /dev/null &
-  N=$!; sleep 5
+  N=$!; xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true; sleep 25
   xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
   xcrun simctl launch "$UDID" "$BUNDLE" -AppleLanguages "(tr-TR)" -AppleLocale tr_TR -callBase "http://localhost:8098" > /dev/null
-  sleep 16; xcrun simctl io "$UDID" screenshot "$OUT/callkit.png" > /dev/null
+  sleep 20; xcrun simctl io "$UDID" screenshot "$OUT/callkit.png" > /dev/null
   kill "$N" 2>/dev/null || true
   echo "=== arama motoru raporu"; cat "$CIFT"; echo "=== callkit"; cat "$OUT/callkit-rapor.txt" || true
   xcrun simctl spawn "$UDID" log show --last 6m --style compact --predicate 'process == "App" AND (eventMessage CONTAINS[c] "callkit" OR eventMessage CONTAINS[c] "crash")' 2>/dev/null | tail -n 15 || true
