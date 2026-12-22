@@ -2,7 +2,9 @@ import UIKit
 import Capacitor
 import SafariServices
 import AuthenticationServices
+#if STYLELAND_PLUS
 import StoreKit
+#endif
 import UserNotifications
 import AVFoundation
 import WebKit
@@ -18,7 +20,11 @@ class MainViewController: CAPBridgeViewController {
         // yerel Apple ile giriş (aşağıda StyleAuthPlugin)
         bridge?.registerPluginInstance(StyleAuthPlugin())
         // Styleland Plus aboneliği — App Store uygulama içi satın alma (aşağıda StyleStorePlugin)
+        // Satış açılana kadar pakete girmez (App Store 2.5.19: gizli/uykuda özellik yok). Açmak için: derleme ayarı
+        // SWIFT_ACTIVE_COMPILATION_CONDITIONS'a STYLELAND_PLUS ekle ve inceleme notunu güncelle.
+        #if STYLELAND_PLUS
         bridge?.registerPluginInstance(StyleStorePlugin())
+        #endif
         // uygulama kapalıyken bildirim — Apple Push (aşağıda StylePushPlugin)
         bridge?.registerPluginInstance(StylePushPlugin())
         // sesli arama: ahize / hoparlör, çalan arama bildirimini kaldırma (aşağıda StyleCallPlugin)
@@ -283,6 +289,7 @@ public class StyleCallPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 }
 
+#if STYLELAND_PLUS
 /// Styleland Plus — StoreKit 2 abonelik satın alma. Web karşılığı: src/lib/store-client.ts → /api/subscription/apple.
 /// Ödeme tamamen App Store'da olur; uygulama yalnız Apple'ın imzaladığı işlemi (JWS) sunucuya iletir, sunucu imzayı
 /// Apple köküne kadar doğrular. Ürünler: app.styleland.social.plus.monthly / .yearly (App Store Connect → Abonelikler).
@@ -385,6 +392,7 @@ public class StyleStorePlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 }
+#endif
 
 /// Yerel "Apple ile giriş" (iPhone'un kendi penceresi, Face ID). Web karşılığı: src/components/oauth-buttons.tsx →
 /// /api/auth/oauth/apple/native. Sunucu nonce verir; Apple'ın authorizationCode'u sunucuda paket kimliğiyle takas edilir.

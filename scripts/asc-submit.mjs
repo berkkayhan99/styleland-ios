@@ -85,9 +85,9 @@ await api("PATCH", `/v1/appStoreVersions/${v.id}/relationships/build`, { data: {
 console.log(`yapı bağlandı: ${BUILD}`);
 
 // 3) inceleme notuna ek (içerik yazdırılmaz)
-const NOTE = `\n\nVersion ${VERSION}: Messages now include one-to-one voice calls (phone icon in a chat); the microphone is used only during a call and nothing is recorded. AI features and messages have a free daily limit that resets at midnight. There is no paid content, purchase or subscription in this version.`;
+const NOTE = `\n\nVersion ${VERSION}: Messages now include one-to-one voice calls (phone icon in a chat); the microphone is used only during a call and nothing is recorded. Push notifications for messages, comments and calls are optional and asked once. Safety: posts, comments, stories, messages, profiles and AI try-on results can be reported in the app (Şikâyet et); accounts can be blocked from the profile or the chat; reports are reviewed within 24 hours. Child safety standards: https://styleland.com.tr/cocuk-guvenligi. AI features ask for permission before the first photo is sent. AI features and messages have a free daily limit that resets at midnight (Turkey time); when the AI service is busy, try-on shows a quick on-device preview instead. There is no paid content, purchase or subscription in this version and no purchase code in the binary.`;
 const det = (await api("GET", `/v1/appStoreVersions/${v.id}/appStoreReviewDetail`)).data;
-if (det && !(det.attributes.notes ?? "").includes("one-to-one voice calls")) {
+if (det && !(det.attributes.notes ?? "").includes("no purchase code in the binary")) {
   const notes = (det.attributes.notes ?? "") + NOTE;
   if (notes.length > 4000) throw new Error("inceleme notu 4000 karakteri aşıyor");
   await api("PATCH", `/v1/appStoreReviewDetails/${det.id}`, { data: { type: "appStoreReviewDetails", id: det.id, attributes: { notes } } });
