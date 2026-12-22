@@ -28,10 +28,10 @@ on:
         type: string
         default: "1.0.0"
       makine:
-        description: "Yükleme makinesi (macos-26 kuyruğu doluysa macos-15-intel; Xcode 26 seçilir)"
+        description: "Derleme makinesi (xcode-27: iOS 27 SDK, App Store Nisan 2027'den itibaren bunu ister — ITMS-90725; doluysa macos-26)"
         type: choice
-        options: [macos-26, macos-15-intel, macos-15]
-        default: macos-26
+        options: [xcode-27, macos-26, macos-15-intel, macos-15]
+        default: xcode-27
   # Simülatör testi için: Actions → iOS → Run workflow. Etiket (ios-v*) ile yayın yüklemesi.
   push:
     tags: ["ios-v*"]
@@ -43,7 +43,7 @@ jobs:
   ios-simulator:
     name: iOS · simülatör testi
     if: ${{ !startsWith(github.ref, 'refs/tags/') && !inputs.yukle && !inputs.imzasiz_ipa }}
-    runs-on: ${{ inputs.makine || 'macos-26' }}
+    runs-on: ${{ inputs.makine || 'xcode-27' }}
     timeout-minutes: 45
     steps:
       - name: Kodu al
@@ -104,7 +104,7 @@ jobs:
   ios-unsigned-ipa:
     name: iOS · imzasız .ipa (yan yükleme)
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.imzasiz_ipa && !inputs.yukle }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - name: Kodu al
@@ -163,7 +163,7 @@ jobs:
   ios-release:
     name: iOS · imzala + App Store Connect'e yükle
     if: ${{ startsWith(github.ref, 'refs/tags/ios-v') || (github.event_name == 'workflow_dispatch' && inputs.yukle) }}
-    runs-on: ${{ inputs.makine || 'macos-26' }}
+    runs-on: ${{ inputs.makine || 'xcode-27' }}
     timeout-minutes: 60
     concurrency: ios-release
     env:
