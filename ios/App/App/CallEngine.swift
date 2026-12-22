@@ -232,6 +232,11 @@ final class CallEngine: NSObject {
         if Self.withoutKit { return done(true) }
         report(info) { [weak self] error in
             guard let self = self else { return }
+            #if DEBUG
+            if UserDefaults.standard.string(forKey: "callBase") != nil {
+                CallLine.post("/rapor", ["callkit": error.map { "hata: \($0)" } ?? "telefon aramayı kabul etti"])
+            }
+            #endif
             if error != nil, self.call?.uuid == info.uuid, self.phase == .incoming {
                 // Rahatsız Etme ya da engelleme: telefon çalmaz, arayan için arama çalmaya devam eder
                 self.finish(outcome: nil, note: nil, report: nil)
@@ -487,6 +492,9 @@ final class CallEngine: NSObject {
             if phase != .active {
                 phase = .active
                 emit()
+                #if DEBUG
+                measure(conn)
+                #endif
             }
         case .failed, .disconnected:
             if caller, restarts < 3, conn.signalingState == .stable {
@@ -509,6 +517,27 @@ final class CallEngine: NSObject {
         default: break
         }
     }
+
+    #if DEBUG
+    /// Yalnız yerel test sunucusuyla (callBase): arama sürerken ses paketlerini sayar.
+    private func measure(_ conn: RTCPeerConnection) {
+        guard UserDefaults.standard.string(forKey: "callBase") != nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self = self, self.pc === conn else { return }
+            conn.statistics { r in
+                var got = 0, sent = 0
+                for s in r.statistics.values {
+                    if s.type == "inbound-rtp" { got += (s.values["packetsReceived"] as? NSNumber)?.intValue ?? 0 }
+                    if s.type == "outbound-rtp" { sent += (s.values["packetsSent"] as? NSNumber)?.intValue ?? 0 }
+                }
+                DispatchQueue.main.async {
+                    CallLine.post("/ses", ["gelen": got, "giden": sent, "mikrofon": AVAudioSession.sharedInstance().isInputAvailable])
+                    self.measure(conn)
+                }
+            }
+        }
+    }
+    #endif
 
     // MARK: - Ses
 

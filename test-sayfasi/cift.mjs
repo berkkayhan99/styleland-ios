@@ -4,13 +4,14 @@
 import http from "node:http"; import fs from "node:fs"; import crypto from "node:crypto";
 import { WebSocketServer } from "ws"; import { chromium } from "playwright-core";
 const [html, out, port, yon] = process.argv.slice(2);
-const say = (...x) => { console.log(...x); fs.appendFileSync(out, x.join(" ") + "\n"); };
+const t0 = Date.now();
+const say = (...x) => { console.log(...x); fs.appendFileSync(out, ((Date.now() - t0) / 1000).toFixed(1).padStart(6) + " " + x.join(" ") + "\n"); };
 const peers = { a: { id: "a", username: "ayse", name: "Ayşe" }, b: { id: "b", username: "bora", name: "Bora" } };
-const socks = { a: new Set(), b: new Set() }; let call = null; const own = {};
+const socks = { a: new Set(), b: new Set() }; let call = null; const own = {}, uygulamaSes = {};
 const push = (u, m, only) => { for (const s of socks[u]) if (!only || s === only) s.send(JSON.stringify(m)); };
 const read = (r) => new Promise((ok) => { let s = ""; r.on("data", (d) => (s += d)); r.on("end", () => ok(s ? JSON.parse(s) : {})); });
 const srv = http.createServer(async (q, a) => {
-  const u = new URL(q.url, "http://x"), me = u.searchParams.get("me"), send = (d) => { a.setHeader("content-type", "application/json"); a.end(JSON.stringify(d)); };
+  const u = new URL(q.url, "http://x"), /* uygulamanın kendi isteği (CallEngine): canlıda oturum çerezi, burada hep "a" */ me = u.searchParams.get("me") ?? "a", send = (d) => { a.setHeader("content-type", "application/json"); a.end(JSON.stringify(d)); };
   if (u.pathname === "/") { a.setHeader("content-type", "text/html; charset=utf-8"); return a.end(fs.readFileSync(html)); }
   if (u.pathname === "/api/calls" && q.method === "GET") return send({ token: me, socket: "/api/call-socket", ice: [] });
   if (u.pathname === "/api/calls") {
@@ -20,6 +21,7 @@ const srv = http.createServer(async (q, a) => {
     return send({ call: { id, conv: "c1", peer: peers[to], at }, logToken: "t" });
   }
   if (u.pathname === "/api/calls/log") { const b = await read(q); say("kayıt:", b.outcome); return send({}); }
+  if (u.pathname === "/ses") { Object.assign(uygulamaSes, await read(q)); say("uygulama ses:", JSON.stringify(uygulamaSes)); return send({}); }
   if (u.pathname === "/rapor") { say("uygulama:", JSON.stringify(await read(q))); return send({}); }
   a.statusCode = 404; a.end();
 });
@@ -51,10 +53,20 @@ try {
   if (yon === "ara") { await faz("incoming", 120000); say("Chrome çalıyor"); await p.click('[role=dialog] button[aria-label="Aç"]'); }
   else { for (let i = 0; i < 120 && !socks.a.size; i++) await new Promise((r) => setTimeout(r, 1000)); await p.evaluate(() => window.__ara("a")); say("Chrome arıyor"); }
   await faz("active", 60000); say("BAĞLANDI");
-  await new Promise((r) => setTimeout(r, 6000));
-  say("uygulamadan gelen ses paketi:", await p.evaluate(() => window.__ses()));
-  if (yon === "ara") await faz("ended", 40000); else { await p.click('[role=dialog] button[aria-label="Kapat"]'); await new Promise((r) => setTimeout(r, 3000)); }
-  ok = true;
+  // arama açıkken ölç: kapandıktan sonra sayaç okunamaz
+  let paket = 0;
+  for (let i = 0; i < 15 && paket < 50; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    if ((await p.evaluate(() => window.__v().phase)) !== "active") break;
+    paket = Math.max(paket, await p.evaluate(() => window.__ses()));
+  }
+  say("uygulamadan Chrome'a gelen ses paketi:", paket);
+  say("Chrome'dan uygulamaya gelen ses paketi:", uygulamaSes.gelen ?? "bilinmiyor", "mikrofon:", uygulamaSes.mikrofon ?? "bilinmiyor");
+  if (yon === "ara") await p.waitForFunction(() => ["ended", "idle"].includes(window.__v().phase), null, { timeout: 60000 }); else { await p.click('[role=dialog] button[aria-label="Kapat"]'); await new Promise((r) => setTimeout(r, 3000)); }
+  // mikrofonu olmayan derleme makinesinde giden ses ölçülemez; o durum raporda açıkça yazar
+  ok = (uygulamaSes.gelen ?? 0) > 0 && (paket > 0 || uygulamaSes.mikrofon === false);
+  if (!ok) say("HATA ses akmadı");
+  else if (!paket) say("UYARI makinede mikrofon yok, uygulamadan giden ses doğrulanmadı");
 } catch (e) { say("HATA", String(e.message).split("\n")[0], await p.evaluate(() => JSON.stringify(window.__v()))); }
 say(ok ? "SONUÇ geçti" : "SONUÇ kaldı", yon);
 await br.close(); process.exit(ok ? 0 : 1);

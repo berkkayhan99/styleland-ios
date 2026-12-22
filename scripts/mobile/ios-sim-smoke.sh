@@ -122,7 +122,7 @@ PY
     sed -i '' 's/BAĞLANDI/bağlandı/' "$CIFT"
   }
   CIFT_HATA=0
-  cift ara "&yap=ara&kapat=14" -callNoKit YES
+  cift ara "&yap=ara&kapat=40" -callNoKit YES
   cift gelen "&yanit=ac" -callNoKit YES
   # iPhone'un kendi arama ekranı (CallKit): simülatörde görüldüğü kadar, yalnız ekran görüntüsü
   node test-sayfasi/cift.mjs test-sayfasi/cift.html "$OUT/callkit-rapor.txt" 8098 gelen > /dev/null &
