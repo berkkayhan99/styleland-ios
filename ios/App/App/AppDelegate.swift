@@ -103,7 +103,21 @@ public class StylePushPlugin: CAPPlugin, CAPBridgedPlugin, NotificationHandlerPr
         let host = "api.push.apple.com"
         #endif
         let hex = token.map { String(format: "%02x", $0) }.joined()
-        pending?.resolve(["permission": "granted", "endpoint": "https://\(host)/3/device/\(hex)"])
+        finish("https://\(host)/3/device/", hex, tries: 12)
+    }
+
+    /// Arama hattı adresi (PushKit) bildirim adresinden birkaç an sonra gelebilir: en çok 3 sn beklenir.
+    private func finish(_ base: String, _ hex: String, tries: Int) {
+        guard let call = pending else { return }
+        if CallEngine.available, CallEngine.shared.voipToken == nil, tries > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                if self?.pending === call { self?.finish(base, hex, tries: tries - 1) }
+            }
+            return
+        }
+        var out = ["permission": "granted", "endpoint": base + hex]
+        if CallEngine.available, let v = CallEngine.shared.voipToken { out["voip"] = base + v + "?voip" }
+        call.resolve(out)
         pending = nil
     }
 
@@ -237,9 +251,73 @@ public class StyleCallPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "setSpeaker", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "dismiss", returnType: CAPPluginReturnPromise),
-    ]
+    ] + (CallEngine.available ? [
+        // aramayı uygulama yürütür (CallEngine.swift); sayfa bu yöntemler varsa yalnız ekran olur
+        CAPPluginMethod(name: "engine", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "prepare", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "begin", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "incoming", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "hangup", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setMuted", returnType: CAPPluginReturnPromise),
+    ] : [])
+    static weak var shared: StyleCallPlugin?
     private var speaker = false
     private var active = false
+
+    override public func load() { Self.shared = self }
+
+    /// Arama durumu sayfaya: window "styleland:call" (src/lib/call-client.ts → bindEngine)
+    func emit(_ state: [String: Any]) {
+        guard let d = try? JSONSerialization.data(withJSONObject: state), let s = String(data: d, encoding: .utf8) else { return }
+        bridge?.triggerWindowJSEvent(eventName: "styleland:call", data: s)
+    }
+
+    @objc func engine(_ call: CAPPluginCall) {
+        DispatchQueue.main.async { call.resolve(CallEngine.shared.state) }
+    }
+
+    @objc func prepare(_ call: CAPPluginCall) {
+        AVAudioSession.sharedInstance().requestRecordPermission { ok in call.resolve(["mic": ok]) }
+    }
+
+    @objc func begin(_ call: CAPPluginCall) {
+        guard let info = (call.getObject("call")).flatMap({ CallEngine.Info($0) }), let token = call.getString("token") else {
+            call.reject("Arama başlatılamadı")
+            return
+        }
+        let ice = call.getArray("ice") ?? []
+        let log = call.getString("logToken") ?? ""
+        DispatchQueue.main.async {
+            if CallEngine.shared.beginOutgoing(info, token: token, iceList: ice, logToken: log) { call.resolve() } else { call.reject("Şu an başka bir görüşmedesin") }
+        }
+    }
+
+    @objc func incoming(_ call: CAPPluginCall) {
+        guard let info = (call.getObject("call")).flatMap({ CallEngine.Info($0) }) else {
+            call.reject("Geçersiz arama")
+            return
+        }
+        let answer = call.getBool("answer") ?? false
+        DispatchQueue.main.async {
+            CallEngine.shared.incomingFromPage(info, answer: answer)
+            call.resolve()
+        }
+    }
+
+    @objc func hangup(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            CallEngine.shared.hangup()
+            call.resolve()
+        }
+    }
+
+    @objc func setMuted(_ call: CAPPluginCall) {
+        let on = call.getBool("on") ?? false
+        DispatchQueue.main.async {
+            CallEngine.shared.setMuted(on)
+            call.resolve()
+        }
+    }
 
     @objc func start(_ call: CAPPluginCall) {
         let on = call.getBool("speaker") ?? false
@@ -253,6 +331,7 @@ public class StyleCallPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func setSpeaker(_ call: CAPPluginCall) {
         let on = call.getBool("on") ?? false
         DispatchQueue.main.async {
+            if CallEngine.shared.busy { return call.resolve(["speaker": CallEngine.shared.setSpeaker(on), "active": true]) }
             self.active = true
             self.route(on)
             call.resolve(["speaker": self.speaker, "active": true])
@@ -562,6 +641,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // (Reddet arka planda işlenir, Cevapla / dokunma StylePushPlugin yüklenince açılır).
         UNUserNotificationCenter.current().delegate = CallNotifications.early
         CallNotifications.registerCategory()
+        // gelen arama uygulamayı kapalıyken de uyandırır: arama ekranı (CallKit) ve arama hattı (PushKit) hemen hazır olmalı
+        CallEngine.shared.start()
         return true
     }
 

@@ -95,6 +95,45 @@ if [ -f test-sayfasi/arama.html ]; then
   echo "=== arama raporu"; cat "$RAPOR"
 fi
 
+# Yerel arama motoru (CallEngine.swift): simülatördeki uygulama ↔ Chrome, gerçek WebRTC bağlantısı.
+if [ -f test-sayfasi/cift.html ]; then
+  npm i --no-save --ignore-scripts ws@8.18.3 playwright-core@1.56.1 > /dev/null 2>&1
+  xcrun simctl privacy "$UDID" grant microphone "$BUNDLE" || true
+  CIFT="$OUT/cift-rapor.txt"; : > "$CIFT"
+  cift() { # <ara|gelen> <ek adres> <ek uygulama bağımsız değişkeni>
+    local yon="$1" ek="$2"; shift 2
+    node test-sayfasi/cift.mjs test-sayfasi/cift.html "$CIFT" 8098 "$yon" > /dev/null &
+    local n=$!
+    sleep 5
+    python3 - "$CONFIG" "http://localhost:8098/?me=a$ek" <<'PY'
+import json, sys
+cfg = json.load(open(sys.argv[1])); cfg.setdefault("server", {})["url"] = sys.argv[2]
+json.dump(cfg, open(sys.argv[1], "w"), indent=2)
+PY
+    xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
+    xcrun simctl launch "$UDID" "$BUNDLE" -AppleLanguages "(tr-TR)" -AppleLocale tr_TR -callBase "http://localhost:8098" "$@" > /dev/null
+    for i in $(seq 1 60); do grep -q "BAĞLANDI" "$CIFT" && break; kill -0 "$n" 2>/dev/null || break; sleep 1; done
+    sleep 3
+    xcrun simctl io "$UDID" screenshot "$OUT/cift-$yon.png" > /dev/null
+    if wait "$n"; then step "✓ arama motoru: $yon"; else step "HATA arama motoru: $yon"; CIFT_HATA=1; fi
+    : # rapor bir sonraki adım için işaretlenir
+    sed -i '' 's/BAĞLANDI/bağlandı/' "$CIFT"
+  }
+  CIFT_HATA=0
+  cift ara "&yap=ara&kapat=14" -callNoKit YES
+  cift gelen "&yanit=ac" -callNoKit YES
+  # iPhone'un kendi arama ekranı (CallKit): simülatörde görüldüğü kadar, yalnız ekran görüntüsü
+  node test-sayfasi/cift.mjs test-sayfasi/cift.html "$OUT/callkit-rapor.txt" 8098 gelen > /dev/null &
+  N=$!; sleep 5
+  xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
+  xcrun simctl launch "$UDID" "$BUNDLE" -AppleLanguages "(tr-TR)" -AppleLocale tr_TR -callBase "http://localhost:8098" > /dev/null
+  sleep 16; xcrun simctl io "$UDID" screenshot "$OUT/callkit.png" > /dev/null
+  kill "$N" 2>/dev/null || true
+  echo "=== arama motoru raporu"; cat "$CIFT"; echo "=== callkit"; cat "$OUT/callkit-rapor.txt" || true
+  xcrun simctl spawn "$UDID" log show --last 6m --style compact --predicate 'process == "App" AND (eventMessage CONTAINS[c] "callkit" OR eventMessage CONTAINS[c] "crash")' 2>/dev/null | tail -n 15 || true
+  [ "$CIFT_HATA" = 0 ] || exit 1
+fi
+
 shoot 1-akis "/" 35
 # App Store ekran görüntüleri: girişsiz açılan, başka marka adı içermeyen sayfalar
 shoot 2-kesfet "/kesfet" 35
