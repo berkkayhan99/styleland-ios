@@ -31,7 +31,7 @@ const config: CapacitorConfig = {
   ios: {
     // site, Google girişinin uygulamaya dönüş yolunu bilen sürümü (1.0.1+) bu imzadan tanır
     // 1.0.4 işareti = mikrofon izni olan yapı (web: call-client.ts → iosAppWithoutMic); mağaza sürüm adından bağımsızdır
-    appendUserAgent: "StylelandIOS/1.0.4",
+    appendUserAgent: "StylelandIOS/1.0.5",
     contentInset: "never",
     backgroundColor: "#F9F5F0",
     preferredContentMode: "mobile",

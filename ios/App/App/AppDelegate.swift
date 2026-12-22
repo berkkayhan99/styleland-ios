@@ -3,6 +3,7 @@ import Capacitor
 import SafariServices
 import AuthenticationServices
 import StoreKit
+import UserNotifications
 
 /// Ana görünüm (Main.storyboard): sol kenardan kaydırarak geri / sağdan ileri gitme açık,
 /// Safari'deki gibi. Uygulama içi sayfa geçişleri de tarayıcı geçmişine yazıldığından hareket onları izler.
@@ -16,6 +17,106 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(StyleAuthPlugin())
         // Styleland Plus aboneliği — App Store uygulama içi satın alma (aşağıda StyleStorePlugin)
         bridge?.registerPluginInstance(StyleStorePlugin())
+        // uygulama kapalıyken bildirim — Apple Push (aşağıda StylePushPlugin)
+        bridge?.registerPluginInstance(StylePushPlugin())
+    }
+}
+
+/// Uygulama kapalıyken bildirim (APNs). Web karşılığı: src/lib/push-client.ts → /api/push; gönderen: src/lib/server/apns.ts.
+/// Cihaz adresi Apple'ın kendi adresi olarak döner: https://api.push.apple.com/3/device/<token>. Bildirimi iOS gösterir.
+@objc(StylePushPlugin)
+public class StylePushPlugin: CAPPlugin, CAPBridgedPlugin, NotificationHandlerProtocol {
+    public let identifier = "StylePushPlugin"
+    public let jsName = "StylePush"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "status", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "register", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "unregister", returnType: CAPPluginReturnPromise),
+    ]
+    static weak var shared: StylePushPlugin?
+    /// Yalnız ana iş parçacığında okunur/yazılır
+    private var pending: CAPPluginCall?
+
+    override public func load() {
+        Self.shared = self
+        bridge?.notificationRouter.pushNotificationHandler = self
+    }
+
+    @objc func status(_ call: CAPPluginCall) {
+        UNUserNotificationCenter.current().getNotificationSettings { s in
+            let p: String
+            switch s.authorizationStatus {
+            case .notDetermined: p = "prompt"
+            case .denied: p = "denied"
+            default: p = "granted"
+            }
+            call.resolve(["permission": p])
+        }
+    }
+
+    /// İzin penceresini yalnız ilk seferde iOS gösterir; izin varsa sessizce güncel adresi döndürür.
+    @objc func register(_ call: CAPPluginCall) {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            DispatchQueue.main.async {
+                guard granted else {
+                    call.resolve(["permission": "denied"])
+                    return
+                }
+                self.pending?.reject("Yeni kayıt başladı")
+                self.pending = call
+                UIApplication.shared.registerForRemoteNotifications()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+                    guard let self = self, let p = self.pending, p === call else { return }
+                    self.pending = nil
+                    p.reject("Bildirim kaydı yapılamadı: zaman aşımı")
+                }
+            }
+        }
+    }
+
+    @objc func unregister(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            UIApplication.shared.unregisterForRemoteNotifications()
+            call.resolve()
+        }
+    }
+
+    func registered(_ token: Data) {
+        #if DEBUG
+        let host = "api.sandbox.push.apple.com"
+        #else
+        let host = "api.push.apple.com"
+        #endif
+        let hex = token.map { String(format: "%02x", $0) }.joined()
+        pending?.resolve(["permission": "granted", "endpoint": "https://\(host)/3/device/\(hex)"])
+        pending = nil
+    }
+
+    func failed(_ error: Error) {
+        pending?.reject("Bildirim kaydı yapılamadı: \(error.localizedDescription)")
+        pending = nil
+    }
+
+    /// Uygulama ekrandayken: sayaçlar tazelenir; aramada uygulamanın kendi arama ekranı çalar, ayrıca bildirim çıkmaz.
+    public func willPresent(notification: UNNotification) -> UNNotificationPresentationOptions {
+        DispatchQueue.main.async { self.bridge?.triggerWindowJSEvent(eventName: "styleland:refresh") }
+        if notification.request.content.userInfo["kind"] as? String == "call" { return [] }
+        return [.banner, .list, .sound]
+    }
+
+    /// Bildirime dokunuldu → ilgili sayfa
+    public func didReceive(response: UNNotificationResponse) {
+        guard let url = Self.target(response), let webView = bridge?.webView else { return }
+        DispatchQueue.main.async { webView.load(URLRequest(url: url)) }
+    }
+
+    /// Yalnız site içi yol kabul edilir.
+    static func target(_ response: UNNotificationResponse) -> URL? {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              let path = response.notification.request.content.userInfo["url"] as? String,
+              path.hasPrefix("/"), !path.hasPrefix("//"), !path.contains("\\"), path.count <= 1000
+        else { return nil }
+        return URL(string: "https://styleland.com.tr" + path)
     }
 }
 
@@ -284,6 +385,14 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         // Override point for customization after application launch.
         return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        StylePushPlugin.shared?.registered(deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        StylePushPlugin.shared?.failed(error)
     }
 
     func applicationWillResignActive(_ application: UIApplication) {

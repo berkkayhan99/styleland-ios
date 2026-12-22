@@ -13,6 +13,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window?.makeKeyAndVisible()
 
         SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)
+        // uygulama kapalıyken bildirime dokunularak açıldıysa ilgili sayfaya git (StylePushPlugin)
+        if let response = connectionOptions.notificationResponse, let url = StylePushPlugin.target(response) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                (self?.window?.rootViewController as? CAPBridgeViewController)?.webView?.load(URLRequest(url: url))
+            }
+        }
         // uygulama kapalıyken Google dönüş adresiyle açıldıysa
         if let url = connectionOptions.urlContexts.first?.url, Self.isGoogleReturn(url) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in self?.resumeGoogle(url) }
