@@ -261,7 +261,13 @@ public class StyleCallPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func stop(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
-            if self.active { try? AVAudioSession.sharedInstance().overrideOutputAudioPort(.none) }
+            if self.active {
+                // sonraki sesler (video, bildirim) görüşme modunda kalmasın
+                let s = AVAudioSession.sharedInstance()
+                try? s.overrideOutputAudioPort(.none)
+                try? s.setActive(false, options: .notifyOthersOnDeactivation)
+                try? s.setCategory(.ambient)
+            }
             self.active = false
             self.speaker = false
             UIDevice.current.isProximityMonitoringEnabled = false
@@ -276,13 +282,11 @@ public class StyleCallPlugin: CAPPlugin, CAPBridgedPlugin {
 
     private func route(_ on: Bool) {
         let s = AVAudioSession.sharedInstance()
-        let port: AVAudioSession.PortOverride = on ? .speaker : .none
-        if (try? s.overrideOutputAudioPort(port)) == nil {
-            // görüşme sesi henüz bu oturumda değilse sesli görüşme moduna alıp yeniden dene
-            try? s.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth])
-            try? s.setActive(true)
-            try? s.overrideOutputAudioPort(port)
-        }
+        // WebKit görüşme sesini "defaultToSpeaker" ile açar: yalnız override(.none) ahizeye geçirmez. Kategori bu seçenek
+        // olmadan yeniden kurulur; mixWithOthers sayesinde WebKit'in süren görüşme sesi kesilmez.
+        try? s.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth, .mixWithOthers])
+        try? s.setActive(true)
+        try? s.overrideOutputAudioPort(on ? .speaker : .none)
         speaker = on
         // ahizedeyken kulağa yaklaşınca ekran kararır (yanak düğmelere basmasın)
         UIDevice.current.isProximityMonitoringEnabled = !on

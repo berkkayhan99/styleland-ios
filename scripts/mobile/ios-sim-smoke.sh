@@ -42,6 +42,8 @@ xcrun simctl boot "$UDID" 2>/dev/null || true
 xcrun simctl bootstatus "$UDID" -b > /dev/null
 step "açıldı"
 xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+# arama testi yerel sayfadan (http://localhost) açılır: yalnız bu test kopyasında izin verilir
+/usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$APP_PATH/Info.plist" || true
 xcrun simctl install "$UDID" "$APP_PATH"
 step "uygulama kuruldu"
 xcrun simctl privacy "$UDID" grant location "$BUNDLE" || true
@@ -73,6 +75,25 @@ PY
   fi
   step "✓ $path → $OUT/$name.png"
 }
+
+# Sesli arama ekranı: gerçek arayüz kodu, sahte karşı taraf (test-sayfasi/arama.html). Canlı siteye arama yapılmaz.
+if [ -f test-sayfasi/arama.html ]; then
+  RAPOR="$OUT/arama-rapor.txt"; : > "$RAPOR"
+  node test-sayfasi/sunucu.mjs test-sayfasi/arama.html "$RAPOR" 8099 > /dev/null &
+  SUNUCU=$!
+  SITE="$BASE"; BASE="http://localhost:8099"
+  shoot arama-giden "/?faz=giden" 25
+  shoot arama-gorusme "/?faz=aktif" 20
+  shoot arama-gelen "/?faz=gelen" 20
+  shoot arama-yanit "/?faz=yanit" 20
+  xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
+  xcrun simctl openurl "$UDID" "http://localhost:8099/?faz=aktif&safari=1" || true
+  sleep 30
+  xcrun simctl io "$UDID" screenshot "$OUT/arama-safari.png" > /dev/null
+  BASE="$SITE"
+  kill "$SUNUCU" || true
+  echo "=== arama raporu"; cat "$RAPOR"
+fi
 
 shoot 1-akis "/" 35
 # App Store ekran görüntüleri: girişsiz açılan, başka marka adı içermeyen sayfalar
