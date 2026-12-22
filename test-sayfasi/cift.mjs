@@ -56,7 +56,7 @@ try {
   await faz("active", 60000); say("BAĞLANDI");
   // arama açıkken ölç: kapandıktan sonra sayaç okunamaz
   let paket = 0;
-  for (let i = 0; i < 15 && paket < 50; i++) {
+  for (let i = 0; i < 15 && !(paket >= 50 && uygulamaSes.gelen > 0); i++) {
     await new Promise((r) => setTimeout(r, 1000));
     if ((await p.evaluate(() => window.__v().phase)) !== "active") break;
     paket = Math.max(paket, await p.evaluate(() => window.__ses()));

@@ -102,7 +102,7 @@ final class CallEngine: NSObject {
 
     /// Uygulama her açılışta (arama için arka planda uyandırıldığında da) çağırır.
     func start() {
-        guard Self.available, provider == nil else { return }
+        guard Self.available, registry == nil else { return }
         let c = CXProviderConfiguration()
         c.supportsVideo = false
         c.maximumCallGroups = 1
@@ -110,7 +110,8 @@ final class CallEngine: NSObject {
         c.supportedHandleTypes = [.generic]
         let p = CXProvider(configuration: c)
         p.setDelegate(self, queue: .main)
-        provider = p
+        // CallKit'siz denemede sağlayıcı hiç kullanılmaz (simülatörün CallKit hizmeti sıfırlanıp aramayı kapatıyor)
+        if !Self.withoutKit { provider = p } else { p.invalidate() }
 
         let audio = RTCAudioSessionConfiguration.webRTC()
         audio.category = AVAudioSession.Category.playAndRecord.rawValue
@@ -649,7 +650,7 @@ extension CallEngine: CXProviderDelegate {
     func providerDidReset(_ provider: CXProvider) {
         if let c = call {
             line?.send(["t": "end", "id": c.id])
-            finish(outcome: startedAt == nil ? "missed" : "done", note: nil, report: nil)
+            finish(outcome: startedAt == nil ? "missed" : "done", note: "Telefon aramayı kapattı", report: nil)
         }
     }
 
