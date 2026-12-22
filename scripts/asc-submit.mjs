@@ -53,6 +53,29 @@ if (v) {
   const d = await api("GET", `/v1/appStoreVersions/${v.id}/appStoreReviewDetail`).catch(() => null);
   console.log(`inceleme bilgisi: not ${d?.data?.attributes.notes?.length ?? 0} karakter, demo hesap ${d?.data?.attributes.demoAccountRequired ? "var" : "yok"}`);
 }
+// TestFlight: hangi yapı kimlere açık, kurulum sayıları (kişi adı / e-posta yazdırılmaz)
+if (!send) {
+  const safe = async (f) => { try { await f(); } catch (e) { console.log("testflight:", e.message); } };
+  await safe(async () => {
+    const groups = (await api("GET", `/v1/apps/${APP_ID}/betaGroups?limit=20`)).data;
+    for (const g of groups) {
+      const n = (await api("GET", `/v1/betaGroups/${g.id}/relationships/betaTesters?limit=200`)).data.length;
+      const bs = (await api("GET", `/v1/betaGroups/${g.id}/builds?limit=50&fields[builds]=version`)).data.map((b) => b.attributes.version);
+      console.log(`test grubu (${g.attributes.isInternalGroup ? "iç" : "dış"}): ${n} kişi, tüm yapılar: ${g.attributes.hasAccessToAllBuilds}, yapılar: ${bs.join(",")}`);
+    }
+  });
+  await safe(async () => {
+    const r = await api("GET", `/v1/builds?filter[app]=${APP_ID}&sort=-uploadedDate&limit=12&include=preReleaseVersion,buildBetaDetail`);
+    const inc = new Map((r.included ?? []).map((x) => [x.type + x.id, x.attributes]));
+    for (const b of r.data) {
+      const pv = inc.get("preReleaseVersions" + b.relationships.preReleaseVersion?.data?.id)?.version;
+      const bd = inc.get("buildBetaDetails" + b.relationships.buildBetaDetail?.data?.id);
+      const m = await api("GET", `/v1/builds/${b.id}/metrics/betaBuildUsages`).catch(() => null);
+      const p = m?.data?.[0]?.dataPoints?.[0]?.values ?? {};
+      console.log(`yapı ${pv} (${b.attributes.version}) ${b.attributes.uploadedDate}: ${b.attributes.processingState}, iç: ${bd?.internalBuildState}, dış: ${bd?.externalBuildState}, kurulum ${p.installCount ?? "?"}, oturum ${p.sessionCount ?? "?"}`);
+    }
+  });
+}
 if (!send) {
   console.log("YALNIZ OKUMA: hiçbir şey değiştirilmedi");
   process.exit(0);
