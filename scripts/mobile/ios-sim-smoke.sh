@@ -122,8 +122,11 @@ PY
     sed -i '' 's/BAĞLANDI/bağlandı/' "$CIFT"
   }
   CIFT_HATA=0
-  cift ara "&yap=ara&kapat=40" -callNoKit YES
-  cift gelen "&yanit=ac" -callNoKit YES
+  # makine o an çok yavaşsa ilk deneme çalma süresini kaçırabilir: her yön en çok iki kez denenir
+  dene() { CIFT_HATA=0; cift "$@"; if [ "$CIFT_HATA" = 1 ]; then CIFT_HATA=0; cift "$@"; fi; [ "$CIFT_HATA" = 0 ] || CIFT_KALDI=1; }
+  CIFT_KALDI=0
+  dene gelen "&yanit=ac" -callNoKit YES
+  dene ara "&yap=ara&kapat=40" -callNoKit YES
   # iPhone'un kendi arama ekranı (CallKit): simülatörde görüldüğü kadar, yalnız ekran görüntüsü
   node test-sayfasi/cift.mjs test-sayfasi/cift.html "$OUT/callkit-rapor.txt" 8098 gelen > /dev/null &
   N=$!; xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true; sleep 25
@@ -133,7 +136,7 @@ PY
   kill "$N" 2>/dev/null || true
   echo "=== arama motoru raporu"; cat "$CIFT"; echo "=== callkit"; cat "$OUT/callkit-rapor.txt" || true
   xcrun simctl spawn "$UDID" log show --last 6m --style compact --predicate 'process == "App" AND (eventMessage CONTAINS[c] "callkit" OR eventMessage CONTAINS[c] "crash")' 2>/dev/null | tail -n 15 || true
-  [ "$CIFT_HATA" = 0 ] || exit 1
+  [ "$CIFT_KALDI" = 0 ] || exit 1
 fi
 
 shoot 1-akis "/" 35

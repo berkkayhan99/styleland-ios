@@ -49,8 +49,9 @@ await p.goto(`http://localhost:${port}/?me=b`); await p.waitForFunction(() => wi
 say("hazır", yon);
 let ok = false;
 try {
-  const faz = (f, t) => p.waitForFunction((f) => window.__v().phase === f, f, { timeout: t });
-  if (yon === "ara") { await faz("incoming", 120000); say("Chrome çalıyor"); await p.click('[role=dialog] button[aria-label="Aç"]'); }
+  const faz = (f, t) => p.waitForFunction((f) => window.__v().phase === f, f, { timeout: t, polling: 250 });
+  const bas = (ad) => p.evaluate((ad) => document.querySelector(`[role=dialog] button[aria-label="${ad}"]`).click(), ad);
+  if (yon === "ara") { await faz("incoming", 120000); say("Chrome çalıyor"); await new Promise((r) => setTimeout(r, 500)); await bas("Aç"); }
   else { for (let i = 0; i < 120 && !socks.a.size; i++) await new Promise((r) => setTimeout(r, 1000)); await p.evaluate(() => window.__ara("a")); say("Chrome arıyor"); }
   await faz("active", 60000); say("BAĞLANDI");
   // arama açıkken ölç: kapandıktan sonra sayaç okunamaz
@@ -62,7 +63,7 @@ try {
   }
   say("uygulamadan Chrome'a gelen ses paketi:", paket);
   say("Chrome'dan uygulamaya gelen ses paketi:", uygulamaSes.gelen ?? "bilinmiyor", "mikrofon:", uygulamaSes.mikrofon ?? "bilinmiyor");
-  if (yon === "ara") await p.waitForFunction(() => ["ended", "idle"].includes(window.__v().phase), null, { timeout: 60000 }); else { await p.click('[role=dialog] button[aria-label="Kapat"]'); await new Promise((r) => setTimeout(r, 3000)); }
+  if (yon === "ara") await p.waitForFunction(() => ["ended", "idle"].includes(window.__v().phase), null, { timeout: 60000, polling: 250 }); else { await bas("Kapat"); await new Promise((r) => setTimeout(r, 3000)); }
   // mikrofonu olmayan derleme makinesinde giden ses ölçülemez; o durum raporda açıkça yazar
   ok = (uygulamaSes.gelen ?? 0) > 0 && (paket > 0 || uygulamaSes.mikrofon === false);
   if (!ok) say("HATA ses akmadı");

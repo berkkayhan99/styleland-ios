@@ -213,7 +213,11 @@ final class CallEngine: NSObject {
     }
 
     private func requestAnswer(_ uuid: UUID) {
-        if Self.withoutKit { return answer() }
+        if Self.withoutKit {
+            prepareAudio()
+            answer()
+            return activateWithoutKit()
+        }
         controller.request(CXTransaction(action: CXAnswerCallAction(call: uuid))) { _ in }
     }
 
