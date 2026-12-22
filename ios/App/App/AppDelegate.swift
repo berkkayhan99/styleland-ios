@@ -4,6 +4,8 @@ import SafariServices
 import AuthenticationServices
 import StoreKit
 import UserNotifications
+import AVFoundation
+import WebKit
 
 /// Ana görünüm (Main.storyboard): sol kenardan kaydırarak geri / sağdan ileri gitme açık,
 /// Safari'deki gibi. Uygulama içi sayfa geçişleri de tarayıcı geçmişine yazıldığından hareket onları izler.
@@ -19,6 +21,8 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(StyleStorePlugin())
         // uygulama kapalıyken bildirim — Apple Push (aşağıda StylePushPlugin)
         bridge?.registerPluginInstance(StylePushPlugin())
+        // sesli arama: ahize / hoparlör, çalan arama bildirimini kaldırma (aşağıda StyleCallPlugin)
+        bridge?.registerPluginInstance(StyleCallPlugin())
     }
 }
 
@@ -40,6 +44,11 @@ public class StylePushPlugin: CAPPlugin, CAPBridgedPlugin, NotificationHandlerPr
     override public func load() {
         Self.shared = self
         bridge?.notificationRouter.pushNotificationHandler = self
+        CallNotifications.registerCategory()
+        // uygulama kapalıyken bildirime dokunulduysa (CallNotifications erken yakaladı) şimdi işlenir
+        if let r = CallNotifications.takePending() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.didReceive(response: r) }
+        }
     }
 
     @objc func status(_ call: CAPPluginCall) {
@@ -104,19 +113,173 @@ public class StylePushPlugin: CAPPlugin, CAPBridgedPlugin, NotificationHandlerPr
         return [.banner, .list, .sound]
     }
 
-    /// Bildirime dokunuldu → ilgili sayfa
+    /// Bildirime dokunuldu → ilgili sayfa. Gelen aramada Cevapla sayfayı açıp aramayı yanıtlar (?yanit=ac),
+    /// Reddet uygulamayı açmadan reddeder (CallNotifications.decline).
     public func didReceive(response: UNNotificationResponse) {
+        if response.actionIdentifier == CallNotifications.declineAction {
+            CallNotifications.decline(response.notification.request.content.userInfo)
+            return
+        }
         guard let url = Self.target(response), let webView = bridge?.webView else { return }
         DispatchQueue.main.async { webView.load(URLRequest(url: url)) }
     }
 
     /// Yalnız site içi yol kabul edilir.
     static func target(_ response: UNNotificationResponse) -> URL? {
-        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+        let answer = response.actionIdentifier == CallNotifications.answerAction
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier || answer,
               let path = response.notification.request.content.userInfo["url"] as? String,
               path.hasPrefix("/"), !path.hasPrefix("//"), !path.contains("\\"), path.count <= 1000
         else { return nil }
-        return URL(string: "https://styleland.com.tr" + path)
+        let full = answer ? path + (path.contains("?") ? "&" : "?") + "yanit=ac" : path
+        return URL(string: "https://styleland.com.tr" + full)
+    }
+}
+
+/// Gelen sesli arama bildirimi: Reddet / Cevapla düğmeleri (sunucu: src/lib/server/apns.ts → category STYLELAND_CALL).
+/// Reddet uygulamayı açmadan POST /api/calls/decline gönderir; oturum çerezi uygulamanın web deposundan alınır, istek
+/// yalnız sitenin kendi adresine gider. Ağ yoksa arama 45 sn sonra kendiliğinden düşer.
+final class CallNotifications: NSObject, UNUserNotificationCenterDelegate {
+    static let category = "STYLELAND_CALL"
+    static let answerAction = "CALL_ANSWER"
+    static let declineAction = "CALL_DECLINE"
+    static let early = CallNotifications()
+    private static var pending: UNNotificationResponse?
+
+    static func registerCategory() {
+        let answer = UNNotificationAction(identifier: answerAction, title: "Cevapla", options: [.foreground])
+        let decline = UNNotificationAction(identifier: declineAction, title: "Reddet", options: [.destructive])
+        let cat = UNNotificationCategory(identifier: category, actions: [answer, decline], intentIdentifiers: [], options: [])
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationCategories { existing in
+            var all = existing.filter { $0.identifier != category }
+            all.insert(cat)
+            center.setNotificationCategories(all)
+        }
+    }
+
+    /// Uygulama açılırken (Capacitor kendi temsilcisini sonra kurar) gelen yanıt kaybolmasın.
+    static func takePending() -> UNNotificationResponse? {
+        let r = pending
+        pending = nil
+        return r
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+        if response.actionIdentifier == Self.declineAction {
+            Self.decline(response.notification.request.content.userInfo, done: completionHandler)
+            return
+        }
+        if let plugin = StylePushPlugin.shared { plugin.didReceive(response: response) } else { Self.pending = response }
+        completionHandler()
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler(notification.request.content.userInfo["kind"] as? String == "call" ? [] : [.banner, .list, .sound])
+    }
+
+    static func callId(_ info: [AnyHashable: Any]) -> String? {
+        guard let id = info["callId"] as? String, id.count == 36,
+              id.range(of: "^[0-9a-fA-F-]{36}$", options: .regularExpression) != nil else { return nil }
+        return id
+    }
+
+    static func decline(_ info: [AnyHashable: Any], done: (() -> Void)? = nil) {
+        guard let id = callId(info), let url = URL(string: "https://styleland.com.tr/api/calls/decline") else {
+            done?()
+            return
+        }
+        removeDelivered(id)
+        DispatchQueue.main.async {
+            var task = UIBackgroundTaskIdentifier.invalid
+            task = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(task) }
+            let finish = {
+                done?()
+                if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
+            }
+            WKWebsiteDataStore.default().httpCookieStore.getAllCookies { cookies in
+                var req = URLRequest(url: url, timeoutInterval: 8)
+                req.httpMethod = "POST"
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                let mine = cookies.filter { $0.domain.hasSuffix("styleland.com.tr") }
+                for (k, v) in HTTPCookie.requestHeaderFields(with: mine) { req.setValue(v, forHTTPHeaderField: k) }
+                req.httpBody = try? JSONSerialization.data(withJSONObject: ["id": id])
+                URLSession.shared.dataTask(with: req) { _, _, _ in DispatchQueue.main.async(execute: finish) }.resume()
+            }
+        }
+    }
+
+    static func removeDelivered(_ id: String) {
+        let center = UNUserNotificationCenter.current()
+        center.getDeliveredNotifications { list in
+            let ids = list.filter {
+                $0.request.content.threadIdentifier == "call-" + id || ($0.request.content.userInfo["callId"] as? String) == id
+            }.map { $0.request.identifier }
+            if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
+        }
+    }
+}
+
+/// Sesli arama sırasında telefon gibi: "Hoparlör" sesi hoparlöre alır, kapalıyken ses ahizeden gelir ve telefon kulağa
+/// yaklaşınca ekran kararır. Web karşılığı: src/lib/call-client.ts (Capacitor.Plugins.StyleCall).
+@objc(StyleCallPlugin)
+public class StyleCallPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "StyleCallPlugin"
+    public let jsName = "StyleCall"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "start", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setSpeaker", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "dismiss", returnType: CAPPluginReturnPromise),
+    ]
+    private var speaker = false
+    private var active = false
+
+    @objc func start(_ call: CAPPluginCall) {
+        let on = call.getBool("speaker") ?? false
+        DispatchQueue.main.async {
+            self.active = true
+            self.route(on)
+            call.resolve(["speaker": self.speaker, "active": true])
+        }
+    }
+
+    @objc func setSpeaker(_ call: CAPPluginCall) {
+        let on = call.getBool("on") ?? false
+        DispatchQueue.main.async {
+            self.active = true
+            self.route(on)
+            call.resolve(["speaker": self.speaker, "active": true])
+        }
+    }
+
+    @objc func stop(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            if self.active { try? AVAudioSession.sharedInstance().overrideOutputAudioPort(.none) }
+            self.active = false
+            self.speaker = false
+            UIDevice.current.isProximityMonitoringEnabled = false
+            call.resolve(["speaker": false, "active": false])
+        }
+    }
+
+    @objc func dismiss(_ call: CAPPluginCall) {
+        if let id = CallNotifications.callId(["callId": call.getString("id") ?? ""]) { CallNotifications.removeDelivered(id) }
+        call.resolve()
+    }
+
+    private func route(_ on: Bool) {
+        let s = AVAudioSession.sharedInstance()
+        let port: AVAudioSession.PortOverride = on ? .speaker : .none
+        if (try? s.overrideOutputAudioPort(port)) == nil {
+            // görüşme sesi henüz bu oturumda değilse sesli görüşme moduna alıp yeniden dene
+            try? s.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth])
+            try? s.setActive(true)
+            try? s.overrideOutputAudioPort(port)
+        }
+        speaker = on
+        // ahizedeyken kulağa yaklaşınca ekran kararır (yanak düğmelere basmasın)
+        UIDevice.current.isProximityMonitoringEnabled = !on
     }
 }
 
@@ -383,7 +546,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        // Bildirim düğmeleri uygulama kapalıyken de çalışsın: Capacitor kendi temsilcisini kurana dek yanıtları bu tutar
+        // (Reddet arka planda işlenir, Cevapla / dokunma StylePushPlugin yüklenince açılır).
+        UNUserNotificationCenter.current().delegate = CallNotifications.early
+        CallNotifications.registerCategory()
         return true
     }
 
