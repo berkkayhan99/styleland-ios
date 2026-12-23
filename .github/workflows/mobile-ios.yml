@@ -28,7 +28,7 @@ on:
         type: string
         default: "1.0.0"
       makine:
-        description: "Derleme makinesi (xcode-27: iOS 27 SDK, App Store Nisan 2027'den itibaren bunu ister — ITMS-90725; doluysa macos-26)"
+        description: "Simülatör testi makinesi (App Store yüklemesi her zaman xcode-27'de, iOS 27 SDK ile)"
         type: choice
         options: [xcode-27, macos-26, macos-15-intel, macos-15]
         default: xcode-27
@@ -49,8 +49,8 @@ jobs:
       - name: Kodu al
         uses: actions/checkout@v4
 
-      # En yeni kararlı Xcode (27 varsa o, yoksa 26): App Store Nisan 2027'den itibaren iOS 27 SDK isteyecek (ITMS-90725);
-      # bugün iOS 26 SDK yeterli. Beta sürümler seçilmez.
+      # Yalnız Xcode 27+ (iOS 27 SDK): App Store Nisan 2027'den itibaren bunu istiyor (ITMS-90725). Eski SDK'da iş durur.
+      # Beta sürümler seçilmez. Projedeki "iOS 27 SDK kontrolü" adımı Mac'te Xcode'dan arşivlemeyi de aynı şekilde durdurur.
       - name: En yeni Xcode'u seç
         run: |
           X=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | grep -viE 'beta|_rc' | sort -V | tail -1)
@@ -110,14 +110,16 @@ jobs:
       - name: Kodu al
         uses: actions/checkout@v4
 
-      # En yeni kararlı Xcode (27 varsa o, yoksa 26): App Store Nisan 2027'den itibaren iOS 27 SDK isteyecek (ITMS-90725);
-      # bugün iOS 26 SDK yeterli. Beta sürümler seçilmez.
+      # Yalnız Xcode 27+ (iOS 27 SDK): App Store Nisan 2027'den itibaren bunu istiyor (ITMS-90725). Eski SDK'da iş durur.
+      # Beta sürümler seçilmez. Projedeki "iOS 27 SDK kontrolü" adımı Mac'te Xcode'dan arşivlemeyi de aynı şekilde durdurur.
       - name: En yeni Xcode'u seç
         run: |
-          X=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | grep -viE 'beta|_rc' | sort -V | tail -1)
+          X=$(ls -d /Applications/Xcode_2[7-9]*.app /Applications/Xcode_[3-9][0-9]*.app 2>/dev/null | grep -viE 'beta|_rc' | sort -V | tail -1)
           if [ -n "$X" ]; then sudo xcode-select -s "$X/Contents/Developer"; fi
           xcodebuild -version
-          xcodebuild -version | head -1 | grep -qE "Xcode 2[6-9]" || { echo "::error::Xcode 26 veya üstü bulunamadı"; exit 1; }
+          SDK=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "iOS SDK: $SDK"
+          [ "${SDK%%.*}" -ge 27 ] || { echo "::error::Bu makinede iOS 27 SDK yok (iOS $SDK). App Store yüklemesi yalnız Xcode 27 ile yapılır (ITMS-90725); makine: xcode-27"; exit 1; }
 
       - name: Node 24 kur
         uses: actions/setup-node@v4
@@ -163,7 +165,8 @@ jobs:
   ios-release:
     name: iOS · imzala + App Store Connect'e yükle
     if: ${{ startsWith(github.ref, 'refs/tags/ios-v') || (github.event_name == 'workflow_dispatch' && inputs.yukle) }}
-    runs-on: ${{ inputs.makine || 'xcode-27' }}
+    # App Store'a giden yapı her zaman Xcode 27 makinesinde derlenir; "makine" seçimi yalnız simülatör testini etkiler
+    runs-on: xcode-27
     timeout-minutes: 60
     concurrency: ios-release
     env:
@@ -188,14 +191,16 @@ jobs:
       - name: Kodu al
         uses: actions/checkout@v4
 
-      # En yeni kararlı Xcode (27 varsa o, yoksa 26): App Store Nisan 2027'den itibaren iOS 27 SDK isteyecek (ITMS-90725);
-      # bugün iOS 26 SDK yeterli. Beta sürümler seçilmez.
+      # Yalnız Xcode 27+ (iOS 27 SDK): App Store Nisan 2027'den itibaren bunu istiyor (ITMS-90725). Eski SDK'da iş durur.
+      # Beta sürümler seçilmez. Projedeki "iOS 27 SDK kontrolü" adımı Mac'te Xcode'dan arşivlemeyi de aynı şekilde durdurur.
       - name: En yeni Xcode'u seç
         run: |
-          X=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | grep -viE 'beta|_rc' | sort -V | tail -1)
+          X=$(ls -d /Applications/Xcode_2[7-9]*.app /Applications/Xcode_[3-9][0-9]*.app 2>/dev/null | grep -viE 'beta|_rc' | sort -V | tail -1)
           if [ -n "$X" ]; then sudo xcode-select -s "$X/Contents/Developer"; fi
           xcodebuild -version
-          xcodebuild -version | head -1 | grep -qE "Xcode 2[6-9]" || { echo "::error::Xcode 26 veya üstü bulunamadı"; exit 1; }
+          SDK=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "iOS SDK: $SDK"
+          [ "${SDK%%.*}" -ge 27 ] || { echo "::error::Bu makinede iOS 27 SDK yok (iOS $SDK). App Store yüklemesi yalnız Xcode 27 ile yapılır (ITMS-90725); makine: xcode-27"; exit 1; }
 
       - name: Node 24 kur
         uses: actions/setup-node@v4
@@ -245,6 +250,9 @@ jobs:
           IPA=$(find . -path ./node_modules -prune -o -name "*.ipa" -print | head -n 1)
           if [ -z "$IPA" ]; then echo "::error::.ipa bulunamadı"; exit 1; fi
           echo "IPA=$IPA" >> "$GITHUB_ENV"
+          SDK=$(unzip -p "$IPA" 'Payload/*.app/Info.plist' | plutil -extract DTPlatformVersion raw -o - -)
+          echo "Yapının iOS SDK'sı: $SDK"
+          [ "${SDK%%.*}" -ge 27 ] || { echo "::error::Yapı iOS $SDK SDK ile derlenmiş; iOS 27 SDK olmadan yüklenmez (ITMS-90725)"; exit 1; }
           app-store-connect publish --path "$IPA"
           echo "Yüklendi: App Store Connect → TestFlight'ta işlenince (10–30 dk) görünür." | tee -a "$GITHUB_STEP_SUMMARY"
 

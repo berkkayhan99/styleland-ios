@@ -92,6 +92,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 504EC3161FED79650016851F /* Build configuration list for PBXNativeTarget "App" */;
 			buildPhases = (
+				5D1A27000000000000000027 /* iOS 27 SDK kontrolü */,
 				504EC3001FED79650016851F /* Sources */,
 				504EC3011FED79650016851F /* Frameworks */,
 				504EC3021FED79650016851F /* Resources */,
@@ -163,6 +164,29 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		5D1A27000000000000000027 /* iOS 27 SDK kontrolü */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "iOS 27 SDK kontrolü";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# App Store Nisan 2027den itibaren iOS 27 SDK istiyor (ITMS-90725). Arşiv (App Store / TestFlight) eski SDK ile yapılamaz.\nif [ \"$ACTION\" = \"install\" ] && [ \"$PLATFORM_NAME\" = \"iphoneos\" ]; then\n  v=\"${SDK_VERSION%%.*}\"\n  if [ \"${v:-0}\" -lt 27 ]; then\n    echo \"error: Styleland yalnız iOS 27 SDK (Xcode 27 ya da üstü) ile arşivlenip yüklenir. Bu Xcode iOS $SDK_VERSION SDK kullanıyor (ITMS-90725).\"\n    exit 1\n  fi\nfi\n";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		504EC3001FED79650016851F /* Sources */ = {
