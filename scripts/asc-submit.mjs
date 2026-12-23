@@ -82,7 +82,14 @@ if (!send) {
 }
 
 if (!build || build.attributes.processingState !== "VALID" || build.attributes.expired) throw new Error("yapı hazır değil");
-if (!v) throw new Error("düzenlenebilir ya da incelemede sürüm yok (1.0.2 onaylanmış olabilir): elle karar gerekli");
+if (!v) {
+  // önceki sürüm yayında: yeni sürüm açılır (Apple ekran görüntülerini, açıklamayı ve inceleme bilgisini öncekinden taşır)
+  if (list.some((x) => x.attributes.versionString === VERSION)) throw new Error("bu sürüm zaten var ama düzenlenemiyor: elle karar gerekli");
+  v = (await api("POST", "/v1/appStoreVersions", {
+    data: { type: "appStoreVersions", attributes: { platform: "IOS", versionString: VERSION, releaseType: "AFTER_APPROVAL" }, relationships: { app: { data: { type: "apps", id: APP_ID } } } },
+  })).data;
+  console.log(`yeni sürüm açıldı: ${VERSION}`);
+}
 if (st(v) === "IN_REVIEW") throw new Error("Apple şu an sürümü inceliyor: geri çekilmedi, elle karar gerekli");
 
 // 1) incelemedeki gönderimi geri çek
@@ -107,6 +114,19 @@ if (v.attributes.versionString !== VERSION) {
 await api("PATCH", `/v1/appStoreVersions/${v.id}/relationships/build`, { data: { type: "builds", id: build.id } });
 console.log(`yapı bağlandı: ${BUILD}`);
 
+// 2b) "Bu sürümdeki yenilikler" (ilk sürümde alan yoktur; güncellemede zorunlu)
+const NEWS = {
+  tr: "• Sesli aramalar artık normal telefon araması gibi gelir: iPhone kilitliyken de arama ekranı çalar.\n• Ağ değiştiğinde ya da bağlantı kısa süre koptuğunda görüşme kendini toparlar.\n• Mobil internette aramalar daha güvenilir bağlanır.\n• Hata düzeltmeleri ve hız iyileştirmeleri.",
+  en: "• Voice calls now arrive like a regular phone call: the call screen rings even when your iPhone is locked.\n• Calls recover when the network changes or drops for a moment.\n• Calls connect more reliably on mobile data.\n• Bug fixes and speed improvements.",
+};
+const locs = (await api("GET", `/v1/appStoreVersions/${v.id}/appStoreVersionLocalizations?limit=50`)).data;
+if (!locs.length) throw new Error("sürümün mağaza metni yok");
+for (const l of locs) {
+  await api("PATCH", `/v1/appStoreVersionLocalizations/${l.id}`, { data: { type: "appStoreVersionLocalizations", id: l.id, attributes: { whatsNew: l.attributes.locale.startsWith("tr") ? NEWS.tr : NEWS.en } } });
+  const sets = (await api("GET", `/v1/appStoreVersionLocalizations/${l.id}/appScreenshotSets?limit=20`)).data.length;
+  console.log(`metin ${l.attributes.locale}: açıklama ${l.attributes.description?.length ?? 0} karakter, ekran görüntüsü grubu ${sets}, yenilikler yazıldı`);
+}
+
 // 3) inceleme notuna ek (içerik yazdırılmaz)
 const NOTE = `\n\nVersion ${VERSION}: Messages now include one-to-one voice calls (phone icon in a chat); the microphone is used only during a call and nothing is recorded. Push notifications for messages, comments and calls are optional and asked once. Safety: posts, comments, stories, messages, profiles and AI try-on results can be reported in the app (Şikâyet et); accounts can be blocked from the profile or the chat; reports are reviewed within 24 hours. Child safety standards: https://styleland.com.tr/cocuk-guvenligi. AI features ask for permission before the first photo is sent. AI features and messages have a free daily limit that resets at midnight (Turkey time); when the AI service is busy, try-on shows a quick on-device preview instead. There is no paid content, purchase or subscription in this version and no purchase code in the binary.`;
 const det = (await api("GET", `/v1/appStoreVersions/${v.id}/appStoreReviewDetail`)).data;
@@ -115,6 +135,16 @@ if (det && !(det.attributes.notes ?? "").includes("no purchase code in the binar
   if (notes.length > 4000) throw new Error("inceleme notu 4000 karakteri aşıyor");
   await api("PATCH", `/v1/appStoreReviewDetails/${det.id}`, { data: { type: "appStoreReviewDetails", id: det.id, attributes: { notes } } });
   console.log("inceleme notu güncellendi");
+}
+
+const CALLS = `\n\nVersion ${VERSION}: one-to-one voice calls now use CallKit and PushKit. A VoIP push is sent only when another user calls, and every VoIP push is reported to CallKit as an incoming call. Background modes "audio" and "voip" are used only for these calls. CallKit is not used when the device region is China. To test: sign in on two devices with two accounts that have a chat, open the chat and tap the phone icon. Calls are audio only and are not recorded.`;
+const det2 = (await api("GET", `/v1/appStoreVersions/${v.id}/appStoreReviewDetail`)).data;
+if (!det2 || !det2.attributes.demoAccountRequired || !det2.attributes.demoAccountName || !det2.attributes.contactEmail) throw new Error("inceleme bilgisi (iletişim / demo hesap) eksik: gönderilmedi");
+if (!(det2.attributes.notes ?? "").includes("CallKit and PushKit")) {
+  const notes = (det2.attributes.notes ?? "") + CALLS;
+  if (notes.length > 4000) throw new Error("inceleme notu 4000 karakteri aşıyor");
+  await api("PATCH", `/v1/appStoreReviewDetails/${det2.id}`, { data: { type: "appStoreReviewDetails", id: det2.id, attributes: { notes } } });
+  console.log("inceleme notuna arama açıklaması eklendi");
 }
 
 // 4) gönder (yalnız uygulama sürümü; abonelik ürünleri eklenmez)
