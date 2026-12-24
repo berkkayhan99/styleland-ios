@@ -224,7 +224,8 @@ final class CallEngine: NSObject {
         if Self.withoutKit {
             prepareAudio()
             answer()
-            return activateWithoutKit()
+            _ = activateWithoutKit()
+            return
         }
         controller.request(CXTransaction(action: CXAnswerCallAction(call: uuid))) { _ in }
     }
