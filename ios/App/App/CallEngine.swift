@@ -91,6 +91,11 @@ final class CallEngine: NSObject {
     private var dropTimer: Timer?
     private var ringback: AVAudioPlayer?
     private var audioOn = false
+    /// Uygulamadaki "Bitir" düğmesiyle kapatılan arama (telefondan gelen kapatma isteği bizden mi, ayırt etmek için).
+    private var ending: UUID?
+    /// Kilit tuşuna basıldı: iPhone aramayı kendi listesinden düşürdü, görüşmeyi uygulama sürdürüyor (keepTalking).
+    private var detached = false
+    private var direct: Bool { Self.withoutKit || detached }
 
     private static let factory: RTCPeerConnectionFactory = {
         RTCInitializeSSL()
@@ -122,6 +127,7 @@ final class CallEngine: NSObject {
         s.useManualAudio = true
         s.isAudioEnabled = false
         NotificationCenter.default.addObserver(self, selector: #selector(routeChanged), name: AVAudioSession.routeChangeNotification, object: nil)
+        controller.callObserver.setDelegate(self, queue: .main)
 
         let r = PKPushRegistry(queue: .main)
         r.delegate = self
@@ -188,7 +194,8 @@ final class CallEngine: NSObject {
 
     func hangup() {
         guard let c = call else { return }
-        if Self.withoutKit { return endedByUser() }
+        if direct { return endedByUser() }
+        ending = c.uuid
         controller.request(CXTransaction(action: CXEndCallAction(call: c.uuid))) { [weak self] error in
             guard error != nil else { return }
             DispatchQueue.main.async {
@@ -200,7 +207,7 @@ final class CallEngine: NSObject {
 
     func setMuted(_ on: Bool) {
         guard let c = call else { return }
-        if Self.withoutKit { return applyMuted(on) }
+        if direct { return applyMuted(on) }
         controller.request(CXTransaction(action: CXSetMutedCallAction(call: c.uuid, muted: on))) { [weak self] error in
             if error != nil { DispatchQueue.main.async { self?.applyMuted(on) } }
         }
@@ -307,7 +314,7 @@ final class CallEngine: NSObject {
     /// `report`: telefon aramanın bittiğini bizden öğrenecekse nedeni (kullanıcı kapattıysa nil).
     private func finish(outcome: String?, note: String?, report: CXCallEndedReason?) {
         guard let c = call else { return }
-        if let r = report { provider?.reportCall(with: c.uuid, endedAt: nil, reason: r) }
+        if let r = report, !detached { provider?.reportCall(with: c.uuid, endedAt: nil, reason: r) }
         if caller, let t = logToken, let o = outcome {
             CallLine.post("/api/calls/log", ["logToken": t, "outcome": o, "seconds": startedAt.map { Date().timeIntervalSince($0) } ?? 0])
         }
@@ -324,7 +331,9 @@ final class CallEngine: NSObject {
         call = nil
         phase = .idle
         logToken = nil
-        if Self.withoutKit { deactivateWithoutKit() }
+        if direct { deactivateWithoutKit() }
+        ending = nil
+        detached = false
         UIDevice.current.isProximityMonitoringEnabled = false
         var d: [String: Any] = ["phase": "ended"]
         if let n = note { d["note"] = n }
@@ -333,6 +342,8 @@ final class CallEngine: NSObject {
 
     private func reset(_ info: Info, caller: Bool, iceList: [Any]) {
         call = info
+        ending = nil
+        detached = false
         self.caller = caller
         muted = false
         speaker = false
@@ -586,12 +597,43 @@ final class CallEngine: NSObject {
         if caller, phase == .outgoing { playRingback() }
     }
 
-    private func activateWithoutKit() {
+    @discardableResult
+    private func activateWithoutKit() -> Bool {
         let s = RTCAudioSession.sharedInstance()
+        var ok = true
         s.lockForConfiguration()
-        try? s.setActive(true)
+        do { try s.setActive(true) } catch { ok = false }
         s.unlockForConfiguration()
-        audioActivated()
+        if ok || Self.withoutKit { audioActivated() }
+        return ok
+    }
+
+    // MARK: - Kilit tuşu
+
+    /// Ses ahizedeyken kilit tuşuna basınca iPhone aramayı kapatır; uygulama bunu engelleyemez, yalnız kapatma isteği gelir.
+    /// İstek kilit tuşundan mı: "Bitir"e basılmadı, uygulama ekranda (kendi arama ekranı, Siri, araç vb. değil), ses ahizede
+    /// (kulaklık tuşu değil) ve araya başka telefon görüşmesi girmedi ("Bitir ve Yanıtla" değil).
+    /// Uygulama ekranda değilken kilit tuşu ile iPhone'un kırmızı düğmesi ayırt edilemez: o zaman arama kapanır.
+    private func fromLockButton(_ uuid: UUID) -> Bool {
+        guard ending != uuid, phase == .active, UIApplication.shared.applicationState == .active else { return false }
+        guard !controller.callObserver.calls.contains(where: { $0.uuid != uuid && !$0.hasEnded }) else { return false }
+        return AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .builtInReceiver }
+    }
+
+    /// Görüşme sürer: bağlantı aynı kalır, ses iPhone'un arama düzeninden uygulamanın kendi oturumuna geçer (provider didDeactivate).
+    /// Bundan sonra kilit tuşu yalnız kilitler; arama uygulamadaki "Bitir" ile ya da karşı taraf kapatınca biter.
+    private func keepTalking(_ tries: Int = 4) {
+        guard detached, let c = call, !audioOn else { return }
+        prepareAudio()
+        if activateWithoutKit() { return emit() }
+        guard tries > 0 else {
+            line?.send(["t": "end", "id": c.id])
+            return finish(outcome: "done", note: "Görüşme bitti", report: nil)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            guard self?.call?.uuid == c.uuid else { return }
+            self?.keepTalking(tries - 1)
+        }
     }
 
     private func deactivateWithoutKit() {
@@ -678,7 +720,9 @@ extension CallEngine: CXProviderDelegate {
     }
 
     func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
-        if call?.uuid == action.callUUID { endedByUser() }
+        if call?.uuid == action.callUUID {
+            if fromLockButton(action.callUUID) { detached = true } else { endedByUser() }
+        }
         action.fulfill()
     }
 
@@ -696,6 +740,17 @@ extension CallEngine: CXProviderDelegate {
         audioOn = false
         RTCAudioSession.sharedInstance().audioSessionDidDeactivate(audioSession)
         RTCAudioSession.sharedInstance().isAudioEnabled = false
+        keepTalking()
+    }
+}
+
+// MARK: - Araya giren telefon görüşmesi
+
+extension CallEngine: CXCallObserverDelegate {
+    /// Görüşmeyi uygulama sürdürürken (kilit tuşundan sonra) başka bir telefon görüşmesi yanıtlanırsa bizimki kapanır.
+    func callObserver(_ callObserver: CXCallObserver, callChanged other: CXCall) {
+        guard detached, let c = call, other.uuid != c.uuid, other.hasConnected, !other.hasEnded else { return }
+        endedByUser()
     }
 }
 
