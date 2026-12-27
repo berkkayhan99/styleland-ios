@@ -3,10 +3,12 @@
 import crypto from "node:crypto";
 
 const APP_ID = "6850149667";
-const { APP_STORE_CONNECT_ISSUER_ID: iss, APP_STORE_CONNECT_KEY_IDENTIFIER: kid, APP_STORE_CONNECT_PRIVATE_KEY: pem, VERSION, BUILD, SEND } = process.env;
+const { APP_STORE_CONNECT_ISSUER_ID: iss, APP_STORE_CONNECT_KEY_IDENTIFIER: kid, APP_STORE_CONNECT_PRIVATE_KEY: pem, VERSION, BUILD, SEND, ONLY_SAVE } = process.env;
 if (!iss || !kid || !pem) throw new Error("App Store Connect gizlileri eksik");
 if (!/^\d+\.\d+\.\d+$/.test(VERSION ?? "") || !/^\d+$/.test(BUILD ?? "")) throw new Error("sürüm / yapı geçersiz");
 const send = SEND === "true";
+/** true: sürüm açılır, yapı ve mağaza metni kaydedilir, ama incelemeye GÖNDERİLMEZ (önce App Store Connect'te bakılır). */
+const onlySave = ONLY_SAVE === "true";
 
 const b64u = (b) => Buffer.from(b).toString("base64url");
 function jwt() {
@@ -52,6 +54,20 @@ let v = list.find((x) => EDITABLE.includes(st(x)) || ["WAITING_FOR_REVIEW", "IN_
 if (v) {
   const d = await api("GET", `/v1/appStoreVersions/${v.id}/appStoreReviewDetail`).catch(() => null);
   console.log(`inceleme bilgisi: not ${d?.data?.attributes.notes?.length ?? 0} karakter, demo hesap ${d?.data?.attributes.demoAccountRequired ? "var" : "yok"}`);
+}
+// Mağaza metni (herkese açık bilgi): ad, alt başlık, anahtar kelimeler
+{
+  const safe = async (f) => { try { await f(); } catch (e) { console.log("mağaza metni:", e.message); } };
+  await safe(async () => {
+    for (const i of info) {
+      const ls = (await api("GET", `/v1/appInfos/${i.id}/appInfoLocalizations?limit=50`)).data;
+      for (const l of ls) console.log(`uygulama bilgisi (${i.attributes.state ?? i.attributes.appStoreState}) ${l.attributes.locale}: ad "${l.attributes.name ?? ""}", alt başlık "${l.attributes.subtitle ?? ""}"`);
+    }
+    for (const x of list.slice(0, 2)) {
+      const ls = (await api("GET", `/v1/appStoreVersions/${x.id}/appStoreVersionLocalizations?limit=50`)).data;
+      for (const l of ls) console.log(`sürüm ${x.attributes.versionString} ${l.attributes.locale}: anahtar kelimeler "${l.attributes.keywords ?? ""}"`);
+    }
+  });
 }
 // TestFlight: hangi yapı kimlere açık, kurulum sayıları (kişi adı / e-posta yazdırılmaz)
 if (!send) {
@@ -116,8 +132,8 @@ console.log(`yapı bağlandı: ${BUILD}`);
 
 // 2b) "Bu sürümdeki yenilikler" (ilk sürümde alan yoktur; güncellemede zorunlu)
 const NEWS = {
-  tr: "• Sesli aramalar artık normal telefon araması gibi gelir: iPhone kilitliyken de arama ekranı çalar.\n• Ağ değiştiğinde ya da bağlantı kısa süre koptuğunda görüşme kendini toparlar.\n• Mobil internette aramalar daha güvenilir bağlanır.\n• Hata düzeltmeleri ve hız iyileştirmeleri.",
-  en: "• Voice calls now arrive like a regular phone call: the call screen rings even when your iPhone is locked.\n• Calls recover when the network changes or drops for a moment.\n• Calls connect more reliably on mobile data.\n• Bug fixes and speed improvements.",
+  tr: "• Sesli aramada kilit tuşu görüşmeyi artık kapatmaz; görüşme yalnız Bitir'e basınca biter.\n• Hata düzeltmeleri ve iyileştirmeler.",
+  en: "• The lock button no longer ends a voice call; calls end only when you tap End.\n• Bug fixes and improvements.",
 };
 const locs = (await api("GET", `/v1/appStoreVersions/${v.id}/appStoreVersionLocalizations?limit=50`)).data;
 if (!locs.length) throw new Error("sürümün mağaza metni yok");
@@ -125,6 +141,29 @@ for (const l of locs) {
   await api("PATCH", `/v1/appStoreVersionLocalizations/${l.id}`, { data: { type: "appStoreVersionLocalizations", id: l.id, attributes: { whatsNew: l.attributes.locale.startsWith("tr") ? NEWS.tr : NEWS.en } } });
   const sets = (await api("GET", `/v1/appStoreVersionLocalizations/${l.id}/appScreenshotSets?limit=20`)).data.length;
   console.log(`metin ${l.attributes.locale}: açıklama ${l.attributes.description?.length ?? 0} karakter, ekran görüntüsü grubu ${sets}, yenilikler yazıldı`);
+}
+
+// 2c) ASO (Türkçe): alt başlık uygulama bilgisinde, anahtar kelimeler sürüm metninde. Yalnız yeni sürümle değişir.
+const ASO_TR = {
+  subtitle: "Ne Giysem? Muadil, Sanal Kabin",
+  keywords: "gardırop,önerisi,stil,asistanı,yapay,zeka,kıyafet,deneme,outfit,moda,benzer,ucuz,giyim,stilist,ootd",
+};
+if ([...ASO_TR.subtitle].length > 30 || [...ASO_TR.keywords].length > 100) throw new Error("ASO metni sınırı aşıyor");
+for (const l of locs.filter((x) => x.attributes.locale.startsWith("tr"))) {
+  await api("PATCH", `/v1/appStoreVersionLocalizations/${l.id}`, { data: { type: "appStoreVersionLocalizations", id: l.id, attributes: { keywords: ASO_TR.keywords } } });
+  console.log(`anahtar kelimeler ${l.attributes.locale}: ${ASO_TR.keywords}`);
+}
+// yeni sürüm açılınca Apple düzenlenebilir uygulama bilgisini birkaç saniye içinde oluşturur
+let openInfo;
+for (let i = 0; i < 8 && !openInfo; i++) {
+  if (i) await sleep(10_000);
+  const infos = (await api("GET", `/v1/apps/${APP_ID}/appInfos?limit=5`)).data;
+  openInfo = infos.find((x) => (x.attributes.state ?? x.attributes.appStoreState) === "PREPARE_FOR_SUBMISSION");
+}
+if (!openInfo) throw new Error("düzenlenebilir uygulama bilgisi yok: alt başlık yazılamadı");
+for (const l of (await api("GET", `/v1/appInfos/${openInfo.id}/appInfoLocalizations?limit=50`)).data.filter((x) => x.attributes.locale.startsWith("tr"))) {
+  await api("PATCH", `/v1/appInfoLocalizations/${l.id}`, { data: { type: "appInfoLocalizations", id: l.id, attributes: { subtitle: ASO_TR.subtitle } } });
+  console.log(`alt başlık ${l.attributes.locale}: ${ASO_TR.subtitle}`);
 }
 
 // 3) inceleme notuna ek (içerik yazdırılmaz)
@@ -145,6 +184,11 @@ if (!(det2.attributes.notes ?? "").includes("CallKit and PushKit")) {
   if (notes.length > 4000) throw new Error("inceleme notu 4000 karakteri aşıyor");
   await api("PATCH", `/v1/appStoreReviewDetails/${det2.id}`, { data: { type: "appStoreReviewDetails", id: det2.id, attributes: { notes } } });
   console.log("inceleme notuna arama açıklaması eklendi");
+}
+
+if (onlySave) {
+  console.log("KAYDEDİLDİ, GÖNDERİLMEDİ: sürüm App Store Connect'te 'Gönderime hazırlanıyor' durumunda");
+  process.exit(0);
 }
 
 // 4) gönder (yalnız uygulama sürümü; abonelik ürünleri eklenmez)
