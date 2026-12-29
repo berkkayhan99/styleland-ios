@@ -14,3 +14,13 @@ secrets'tadır ve yalnızca derleme sırasında kullanılır.
 
 Gerekli secrets (bir kez, `scripts/ios-imza-kur.ps1 -Repo berkkayhan99/styleland-ios` ile):
 `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_KEY_IDENTIFIER`, `APP_STORE_CONNECT_PRIVATE_KEY`, `CERTIFICATE_PRIVATE_KEY`.
+## Uygulama içi reklam (Google AdMob)
+
+Kabukta `@capacitor-community/admob` eklentisi var; reklamın nerede, ne sıklıkla ve kime gösterileceğine site karar verir
+(gizli styleland deposu `src/lib/ads/config.ts`: yalnızca Keşfet'te seyrek native kart, ilk 24 saat reklam yok, varsayılan
+kişiselleştirilmemiş, takip izni yalnızca kullanıcı Ayarlar'dan kişiselleştirmeyi açınca). Gerçek reklam için:
+
+- **Uygulama kimliği** (`ca-app-pub-…~…`): `ios/App/App/Info.plist` → `GADApplicationIdentifier`. Şimdilik Google'ın test kimliği.
+- **Native reklam birimi** (`ca-app-pub-…/…`): sitede `ADMOB_IDS.native.ios`.
+
+Uygulamada test reklamı: `https://styleland.com.tr/kesfet?reklam=test` (`?reklam=kapat` kapatır).
