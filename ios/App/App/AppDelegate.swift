@@ -8,6 +8,7 @@ import StoreKit
 import UserNotifications
 import AVFoundation
 import WebKit
+import Network
 
 /// Ana görünüm (Main.storyboard): sol kenardan kaydırarak geri / sağdan ileri gitme açık,
 /// Safari'deki gibi. Uygulama içi sayfa geçişleri de tarayıcı geçmişine yazıldığından hareket onları izler.
@@ -29,6 +30,193 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(StylePushPlugin())
         // sesli arama: ahize / hoparlör, çalan arama bildirimini kaldırma (aşağıda StyleCallPlugin)
         bridge?.registerPluginInstance(StyleCallPlugin())
+        // "Bağlantı yok" ekranı yalnız gerçekten ulaşılamıyorsa (aşağıda ResilientNavigation)
+        if let wv = webView, let inner = wv.navigationDelegate {
+            resilient.attach(webView: wv, inner: inner, offlineURL: bridge?.config.errorPathURL)
+        }
+    }
+
+    private let resilient = ResilientNavigation()
+}
+
+/// Sayfa yükleme hatalarını ayıklar; "Bağlantı yok" ekranı yalnız gerçekten ulaşılamadığında çıkar.
+///
+/// Capacitor her ana sayfa yükleme hatasında hata sayfasını (mobile-shell/index.html) açıyordu. Bunlar arasında
+/// internetle ilgisi olmayanlar da var: başka bir yükleme başladığı için iptal edilen istek (NSURLErrorCancelled:
+/// açılışta bildirime / Google dönüşüne gitmek, kaydırarak geri gitmek, hızlı iki dokunuş), yanıt politikasıyla
+/// kesilen yükleme (WebKit 102). Zayıf çekimde tek bir zaman aşımı da kullanıcıyı hemen bu ekrana atıyordu.
+/// Burada:
+///  - iptal / politika kesintileri yok sayılır (yeni yükleme zaten sürüyor),
+///  - telefonda ağ varsa aynı sayfa sessizce 0,3 / 1,5 / 4 sn arayla yeniden denenir; ekran ancak sonra açılır,
+///  - telefonda ağ yoksa ekran hemen açılır, ağ gelince (NWPathMonitor) ya da uygulama öne gelince kaldığı sayfa açılır,
+///  - sunucu geçici hata verirse (502/503/504, Cloudflare 52x) GET sayfası iki kez daha istenir,
+///  - ekran açıkken yapılan açılış denemesi düşerse sayfaya haber verilir (window.slNavFailed), takılı kalmaz.
+/// Capacitor'ın kendi gezinme temsilcisi (WebViewDelegationHandler) diğer her şey için aynen çalışır.
+/// Android karşılığı: ResilientWebViewClient.java
+final class ResilientNavigation: NSObject, WKNavigationDelegate {
+    private weak var inner: WKNavigationDelegate?
+    private weak var webView: WKWebView?
+    private var offlineURL: URL?
+    private let home = URL(string: "https://styleland.com.tr/")!
+    private static let retryDelays: [TimeInterval] = [0.3, 1.5, 4]
+    private static let serverRetryDelays: [TimeInterval] = [1, 3]
+    private static let transientStatus: Set<Int> = [502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 527, 530]
+    private var failures = 0
+    private var serverRetries = 0
+    /// kullanıcının açmak istediği (ya da en son açık) sayfa — ekran bu adrese döner
+    private var target: URL?
+    private var lastMainGET: URL?
+    private var pending: DispatchWorkItem?
+    private let monitor = NWPathMonitor()
+    private var pathOK = true
+
+    func attach(webView: WKWebView, inner: WKNavigationDelegate, offlineURL: URL?) {
+        self.inner = inner
+        self.webView = webView
+        self.offlineURL = offlineURL
+        webView.navigationDelegate = self
+        monitor.pathUpdateHandler = { [weak self] path in
+            let ok = path.status == .satisfied
+            DispatchQueue.main.async { self?.pathChanged(ok) }
+        }
+        monitor.start(queue: DispatchQueue(label: "app.styleland.path"))
+        NotificationCenter.default.addObserver(self, selector: #selector(becameActive),
+                                               name: UIApplication.didBecomeActiveNotification, object: nil)
+    }
+
+    deinit { monitor.cancel() }
+
+    // Burada yazılmayan her temsilci yöntemi Capacitor'ınkine gider
+    override func responds(to aSelector: Selector!) -> Bool {
+        super.responds(to: aSelector) || (inner?.responds(to: aSelector) ?? false)
+    }
+
+    override func forwardingTarget(for aSelector: Selector!) -> Any? {
+        if let inner = inner, inner.responds(to: aSelector) { return inner }
+        return super.forwardingTarget(for: aSelector)
+    }
+
+    // MARK: WKNavigationDelegate
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if navigationAction.targetFrame?.isMainFrame == true, let url = navigationAction.request.url, isWeb(url) {
+            lastMainGET = (navigationAction.request.httpMethod ?? "GET") == "GET" ? url : nil
+            if isOurs(url) { target = url }
+        }
+        if let capacitor = inner as? WebViewDelegationHandler {
+            capacitor.webView(webView, decidePolicyFor: navigationAction, decisionHandler: decisionHandler)
+        } else {
+            decisionHandler(.allow)
+        }
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if navigationResponse.isForMainFrame, let http = navigationResponse.response as? HTTPURLResponse,
+           let url = http.url, isOurs(url), url == lastMainGET,
+           Self.transientStatus.contains(http.statusCode), serverRetries < Self.serverRetryDelays.count {
+            let delay = Self.serverRetryDelays[serverRetries]
+            serverRetries += 1
+            decisionHandler(.cancel) // kesilen yükleme (WebKit 102) aşağıda yok sayılır
+            schedule(after: delay) { [weak self] in self?.webView?.load(URLRequest(url: url)) }
+            return
+        }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if let url = webView.url, isWeb(url) {
+            failures = 0
+            serverRetries = 0
+        }
+        (inner as? WebViewDelegationHandler)?.webView(webView, didFinish: navigation)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        handle(webView, error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        handle(webView, error)
+    }
+
+    // MARK: Karar
+
+    private func handle(_ webView: WKWebView, _ error: Error) {
+        let ns = error as NSError
+        // başka bir yükleme başladı / yanıt politikasıyla kesildi / iOS gösteremiyor: internetle ilgisi yok
+        if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return }
+        if ns.domain == "WebKitErrorDomain" && [101, 102, 204].contains(ns.code) { return }
+        let failed = (ns.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? lastMainGET
+        if let f = failed, !isWeb(f) { return } // yerel sayfa
+        if let f = failed, isOurs(f) { target = f }
+        if showingOffline(webView) {
+            // ekrandaki açılış denemesi düştü: sayfa kendi aralığıyla yeniden dener
+            webView.evaluateJavaScript("window.slNavFailed && window.slNavFailed()", completionHandler: nil)
+            return
+        }
+        // yalnız GET sayfa yeniden istenir (form gönderimi tekrarlanmaz); hiç sayfa açılmadıysa hedef sayfa
+        let retry: URL? = (failed != nil && failed == lastMainGET) ? failed : (webView.url == nil ? (target ?? home) : nil)
+        guard pathOK, failures < Self.retryDelays.count, let retry = retry else {
+            showOffline()
+            return
+        }
+        let delay = Self.retryDelays[failures]
+        failures += 1
+        schedule(after: delay) { [weak self] in self?.webView?.load(URLRequest(url: retry)) }
+    }
+
+    private func pathChanged(_ ok: Bool) {
+        let cameBack = ok && !pathOK
+        pathOK = ok
+        guard let wv = webView, showingOffline(wv) else { return }
+        if cameBack {
+            schedule(after: 0.5) { [weak self] in self?.openTarget() }
+        } else if !ok {
+            // ekrandaki yazı "Bağlantı yok" olsun
+            wv.evaluateJavaScript("window.dispatchEvent(new Event('offline'))", completionHandler: nil)
+        }
+    }
+
+    @objc private func becameActive() {
+        guard let wv = webView else { return }
+        if showingOffline(wv), pathOK { openTarget() }
+        else if wv.url == nil, !wv.isLoading { wv.load(URLRequest(url: target ?? home)) } // boş kalmasın
+    }
+
+    private func openTarget() {
+        guard let wv = webView, showingOffline(wv), !wv.isLoading else { return }
+        failures = 0
+        wv.load(URLRequest(url: target ?? home))
+    }
+
+    private func showOffline() {
+        pending?.cancel()
+        failures = 0
+        guard let wv = webView, let base = offlineURL,
+              var c = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return }
+        c.queryItems = [URLQueryItem(name: "u", value: (target ?? home).absoluteString),
+                        URLQueryItem(name: "net", value: pathOK ? "1" : "0")]
+        if let url = c.url { wv.load(URLRequest(url: url)) }
+    }
+
+    private func schedule(after delay: TimeInterval, _ work: @escaping () -> Void) {
+        pending?.cancel()
+        let item = DispatchWorkItem(block: work)
+        pending = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+    }
+
+    private func showingOffline(_ wv: WKWebView) -> Bool {
+        guard let url = wv.url, let base = offlineURL else { return false }
+        return url.scheme == base.scheme && url.host == base.host && url.path == base.path
+    }
+
+    private func isWeb(_ url: URL) -> Bool { url.scheme == "https" || url.scheme == "http" }
+
+    private func isOurs(_ url: URL) -> Bool {
+        url.scheme == "https" && (url.host == "styleland.com.tr" || url.host == "www.styleland.com.tr")
     }
 }
 

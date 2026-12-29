@@ -25,32 +25,81 @@
   </head>
   <body>
     <div class="mark">Styleland</div>
-    <p>Bağlantı yok. İnternet gelince Styleland kendiliğinden açılır.</p>
+    <p id="msg">Bağlantı yok. İnternet gelince Styleland kendiliğinden açılır.</p>
     <button id="retry" type="button">Tekrar dene</button>
     <p class="hint" id="hint" aria-live="polite"></p>
     <script>
-      // Çevrimdışı ekranı: bağlantı gelince (online olayı ya da 8 sn'de bir sessiz kontrol) siteyi kendisi açar;
-      // kullanıcı ekranda takılı kalmaz. Kontrol hafif: sağlık ucuna tek istek, 6 sn zaman aşımı.
+      // Çevrimdışı ekranı (uygulama kabuğu). Uygulama bu sayfayı yalnız birkaç sessiz yeniden denemeden sonra ya da
+      // telefonda gerçekten ağ yokken açar (iOS: AppDelegate.swift ResilientNavigation, Android: ResilientWebViewClient).
+      // Burada: hemen ve artan aralıklarla (0 → 15 sn) hafif bir uca (/api/version, veritabanına dokunmaz) bakılır;
+      // ulaşılınca kullanıcının kaldığı sayfa (?u=) açılır. Açılış yarım kalırsa ekran "Bağlanıyor…"da takılmaz.
       (function () {
         var HOME = "https://styleland.com.tr/";
+        var STEPS = [0, 1500, 3000, 5000, 8000, 12000, 15000];
+        var q = {};
+        location.search.replace(/^\?/, "").split("&").forEach(function (kv) {
+          var i = kv.indexOf("=");
+          if (i > 0) { try { q[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1).replace(/\+/g, " ")); } catch (e) {} }
+        });
+        // yalnız kendi sitemize dönülür
+        var TARGET = q.u && q.u.length < 2000 && /^https:\/\/(www\.)?styleland\.com\.tr(\/|$)/.test(q.u) ? q.u : HOME;
         var btn = document.getElementById("retry");
+        var msg = document.getElementById("msg");
         var hint = document.getElementById("hint");
-        var busy = false;
-        function check(manual) {
-          if (busy) return;
-          busy = true;
-          if (manual) { btn.disabled = true; hint.textContent = "Bağlanıyor…"; }
-          var ctrl = typeof AbortController === "function" ? new AbortController() : null;
-          var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 6000);
-          // no-cors: bu sayfa uygulamanın içinden (başka kaynak) açılır; yanıt okunmaz, yalnızca sunucuya ulaşılıp ulaşılmadığı bakılır
-          fetch(HOME + "api/health", { mode: "no-cors", cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
-            .then(function () { location.replace(HOME); })
-            .catch(function () { if (manual) hint.textContent = "Hâlâ bağlantı yok. Biraz sonra tekrar dene."; })
-            .then(function () { clearTimeout(timer); busy = false; btn.disabled = false; });
+        var step = 1, timer = null, watchdog = null, busy = false, manual = false;
+
+        function offline() { return q.net === "0" || navigator.onLine === false; }
+        function setText() {
+          msg.textContent = offline()
+            ? "Bağlantı yok. İnternet gelince Styleland kendiliğinden açılır."
+            : "Styleland'e şu an ulaşılamıyor. Bağlantı düzelince kendiliğinden açılır.";
         }
+        function idle(text) {
+          busy = false;
+          btn.disabled = false;
+          hint.textContent = text || "";
+          clearTimeout(watchdog);
+          schedule();
+        }
+        function schedule() {
+          clearTimeout(timer);
+          var wait = STEPS[Math.min(step, STEPS.length - 1)];
+          step++;
+          timer = setTimeout(function () { check(false); }, wait);
+        }
+        function open() {
+          hint.textContent = "Açılıyor…";
+          // açılış ağda yarım kalırsa uygulama window.slNavFailed() çağırır; çağıramazsa 25 sn sonra kendimiz döneriz
+          clearTimeout(watchdog);
+          watchdog = setTimeout(function () { idle(manual ? "Hâlâ bağlanılamadı, denemeye devam ediyorum." : ""); }, 25000);
+          location.replace(TARGET);
+        }
+        function check(byUser) {
+          if (busy) return;
+          clearTimeout(timer);
+          busy = true;
+          manual = byUser;
+          if (byUser) { btn.disabled = true; step = 1; }
+          hint.textContent = "Bağlanıyor…";
+          var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+          var t = setTimeout(function () { if (ctrl) ctrl.abort(); }, 8000);
+          // no-cors: bu sayfa uygulamanın yerel adresinden açılır; yanıt okunmaz, sunucuya ulaşılıp ulaşılmadığına bakılır
+          fetch(HOME + "api/version?t=" + Date.now(), { mode: "no-cors", cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
+            .then(function () { clearTimeout(t); open(); })
+            .catch(function () {
+              clearTimeout(t);
+              setText();
+              idle(byUser ? "Hâlâ bağlanılamadı, denemeye devam ediyorum." : "");
+            });
+        }
+        // uygulama, açılış denemesi ağda düştüğünde bunu çağırır
+        window.slNavFailed = function () { setText(); idle(manual ? "Hâlâ bağlanılamadı, denemeye devam ediyorum." : ""); };
         btn.addEventListener("click", function () { check(true); });
-        window.addEventListener("online", function () { check(false); });
-        setInterval(function () { if (!document.hidden) check(false); }, 8000);
+        window.addEventListener("online", function () { q.net = "1"; setText(); step = 1; if (!busy) check(false); });
+        window.addEventListener("offline", setText);
+        document.addEventListener("visibilitychange", function () { if (!document.hidden && !busy) { step = 1; check(false); } });
+        setText();
+        check(false);
       })();
     </script>
   </body>
