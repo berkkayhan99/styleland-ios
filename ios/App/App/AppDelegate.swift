@@ -29,6 +29,42 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(StylePushPlugin())
         // sesli arama: ahize / hoparlör, çalan arama bildirimini kaldırma (aşağıda StyleCallPlugin)
         bridge?.registerPluginInstance(StyleCallPlugin())
+        // "uygulamanı güncelle" uyarısı: yüklü sürüm + App Store'u açma (aşağıda StyleAppPlugin)
+        bridge?.registerPluginInstance(StyleAppPlugin())
+    }
+}
+
+/// Güncelleme uyarısı için yüklü sürüm. Web karşılığı: src/lib/app-update.ts + src/components/app-update-prompt.tsx.
+/// Bu eklentiyi taşıyan ilk sürüm sitede APP_UPDATE.ios.nativeVersionSince olarak yazılı; eklentisiz kabuk ondan eski sayılır.
+@objc(StyleAppPlugin)
+public class StyleAppPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "StyleAppPlugin"
+    public let jsName = "StyleApp"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "info", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openStore", returnType: CAPPluginReturnPromise),
+    ]
+
+    @objc func info(_ call: CAPPluginCall) {
+        let b = Bundle.main.infoDictionary
+        guard let version = b?["CFBundleShortVersionString"] as? String else {
+            call.reject("Sürüm okunamadı")
+            return
+        }
+        call.resolve(["version": version, "build": (b?["CFBundleVersion"] as? String) ?? ""])
+    }
+
+    /// Yalnızca apps.apple.com adresleri: App Store uygulamasında açılır.
+    @objc func openStore(_ call: CAPPluginCall) {
+        guard let s = call.getString("url"), let url = URL(string: s), url.scheme == "https", url.host == "apps.apple.com" else {
+            call.reject("Geçersiz App Store adresi")
+            return
+        }
+        DispatchQueue.main.async {
+            UIApplication.shared.open(url, options: [:]) { ok in
+                ok ? call.resolve() : call.reject("App Store açılamadı")
+            }
+        }
     }
 }
 
