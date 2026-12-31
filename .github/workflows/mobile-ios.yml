@@ -27,6 +27,10 @@ on:
         description: "Sürüm (MARKETING_VERSION), ör. 1.0.0"
         type: string
         default: "1.0.0"
+      abonelik:
+        description: "Styleland Plus satın almasını pakete kat (yalnız abonelik ürünleriyle birlikte incelemeye gidecek sürüm)"
+        type: boolean
+        default: false
       makine:
         description: "Simülatör testi makinesi (App Store yüklemesi her zaman xcode-27'de, iOS 27 SDK ile)"
         type: choice
@@ -70,6 +74,15 @@ jobs:
       - name: Capacitor → iOS
         run: npx cap sync ios
 
+      - name: Styleland Plus satın almasını kat
+        if: ${{ inputs.abonelik }}
+        run: |
+          P=ios/App/App.xcodeproj/project.pbxproj
+          sed -i '' -E 's/SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;/SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG STYLELAND_PLUS";/g; s/SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";/SWIFT_ACTIVE_COMPILATION_CONDITIONS = STYLELAND_PLUS;/g' "$P"
+          N=$(grep -c 'STYLELAND_PLUS' "$P")
+          [ "$N" -ge 2 ] || { echo "::error::Abonelik derleme ayarı yazılamadı ($N)"; exit 1; }
+          echo "Styleland Plus satın alması pakette" | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Xcode sürümü
         run: xcodebuild -version
 
@@ -84,6 +97,12 @@ jobs:
             exit 1
           fi
           tail -n 3 build/ios-sim.log
+
+      - name: Satın alma parçası gerçekten pakette mi
+        if: ${{ inputs.abonelik }}
+        run: |
+          grep -rqa 'StyleStorePlugin' build/ios-sim/Build/Products/Debug-iphonesimulator/App.app || { echo "::error::StyleStorePlugin pakette yok"; exit 1; }
+          echo "StyleStorePlugin pakette"
 
       - name: Simülatörde aç + ekran görüntüleri
         run: bash scripts/mobile/ios-sim-smoke.sh build/ios-sim/Build/Products/Debug-iphonesimulator/App.app mobil-cikti/ios
@@ -132,6 +151,15 @@ jobs:
 
       - name: Capacitor → iOS
         run: npx cap sync ios
+
+      - name: Styleland Plus satın almasını kat
+        if: ${{ inputs.abonelik }}
+        run: |
+          P=ios/App/App.xcodeproj/project.pbxproj
+          sed -i '' -E 's/SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;/SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG STYLELAND_PLUS";/g; s/SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";/SWIFT_ACTIVE_COMPILATION_CONDITIONS = STYLELAND_PLUS;/g' "$P"
+          N=$(grep -c 'STYLELAND_PLUS' "$P")
+          [ "$N" -ge 2 ] || { echo "::error::Abonelik derleme ayarı yazılamadı ($N)"; exit 1; }
+          echo "Styleland Plus satın alması pakette" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Cihaz için derle (imzasız Release)
         run: |
@@ -213,6 +241,15 @@ jobs:
 
       - name: Capacitor → iOS
         run: npx cap sync ios
+
+      - name: Styleland Plus satın almasını kat
+        if: ${{ inputs.abonelik }}
+        run: |
+          P=ios/App/App.xcodeproj/project.pbxproj
+          sed -i '' -E 's/SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;/SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG STYLELAND_PLUS";/g; s/SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";/SWIFT_ACTIVE_COMPILATION_CONDITIONS = STYLELAND_PLUS;/g' "$P"
+          N=$(grep -c 'STYLELAND_PLUS' "$P")
+          [ "$N" -ge 2 ] || { echo "::error::Abonelik derleme ayarı yazılamadı ($N)"; exit 1; }
+          echo "Styleland Plus satın alması pakette" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Python kur
         uses: actions/setup-python@v5
