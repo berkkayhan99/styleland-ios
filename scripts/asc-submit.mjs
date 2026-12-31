@@ -167,7 +167,7 @@ for (const l of (await api("GET", `/v1/appInfos/${openInfo.id}/appInfoLocalizati
 }
 
 // 3) inceleme notuna ek (içerik yazdırılmaz)
-const NOTE = `\n\nVersion ${VERSION}: Messages now include one-to-one voice calls (phone icon in a chat); the microphone is used only during a call and nothing is recorded. Push notifications for messages, comments and calls are optional and asked once. Safety: posts, comments, stories, messages, profiles and AI try-on results can be reported in the app (Şikâyet et); accounts can be blocked from the profile or the chat; reports are reviewed within 24 hours. Child safety standards: https://styleland.com.tr/cocuk-guvenligi. AI features ask for permission before the first photo is sent. AI features and messages have a free daily limit that resets at midnight (Turkey time); when the AI service is busy, try-on shows a quick on-device preview instead. There is no paid content, purchase or subscription in this version and no purchase code in the binary.`;
+const NOTE = `\n\nVersion ${VERSION}: Messages now include one-to-one voice calls (phone icon in a chat); the microphone is used only during a call and nothing is recorded. Push notifications for messages, comments and calls are optional and asked once. Safety: posts, comments, stories, messages, profiles and AI try-on results can be reported in the app (Şikâyet et); accounts can be blocked from the profile or the chat; reports are reviewed within 24 hours. Child safety standards: https://styleland.com.tr/cocuk-guvenligi. AI features ask for permission before the first photo is sent. AI features and messages have a free daily limit that resets at midnight (Turkey time). There is no paid content, purchase or subscription in this version and no purchase code in the binary.`;
 const det = (await api("GET", `/v1/appStoreVersions/${v.id}/appStoreReviewDetail`)).data;
 if (det && !(det.attributes.notes ?? "").includes("no purchase code in the binary")) {
   const notes = (det.attributes.notes ?? "") + NOTE;
@@ -190,7 +190,8 @@ if (!(det2.attributes.notes ?? "").includes("CallKit and PushKit")) {
 const ADS = `\n\nVersion ${VERSION}: the binary includes the Google Mobile Ads SDK, but ads are currently turned off: the SDK is not started and no ad is requested or shown. We plan to turn on one small, non-personalized banner on the Explore and Similar Products result screens later, after updating the App Privacy answers. There is no tracking and no App Tracking Transparency prompt.`;
 const det3 = (await api("GET", `/v1/appStoreVersions/${v.id}/appStoreReviewDetail`)).data;
 if (!(det3.attributes.notes ?? "").includes("Google Mobile Ads SDK")) {
-  const notes = (det3.attributes.notes ?? "") + ADS;
+  // cihazda önizleme kaldırıldı: eski cümle nottan çıkar
+  const notes = (det3.attributes.notes ?? "").replace("; when the AI service is busy, try-on shows a quick on-device preview instead", "") + ADS;
   if (notes.length > 4000) throw new Error("inceleme notu 4000 karakteri aşıyor");
   await api("PATCH", `/v1/appStoreReviewDetails/${det3.id}`, { data: { type: "appStoreReviewDetails", id: det3.id, attributes: { notes } } });
   console.log("inceleme notuna reklam kitaplığı açıklaması eklendi");
