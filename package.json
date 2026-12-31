@@ -5,6 +5,7 @@
   "description": "Styleland iOS kabuğu (Capacitor). Uygulama https://styleland.com.tr adresini açar; asıl kod ayrı ve gizli depoda.",
   "license": "UNLICENSED",
   "dependencies": {
+    "@capacitor-community/admob": "8.5.1",
     "@capacitor/core": "8.6.3",
     "@capacitor/ios": "8.6.3",
     "@capacitor/geolocation": "8.2.6",
