@@ -7,10 +7,10 @@ import fs from "node:fs";
 const APP_ID = "6850149667";
 const GROUP = "Styleland Plus";
 const PRODUCTS = [
-  { productId: "app.styleland.social.plus.yearly", name: "Styleland Plus Yıllık", period: "ONE_YEAR", level: 1, price: "399.99",
+  { productId: "app.styleland.social.plus.yearly", name: "Styleland Plus Yıllık", period: "ONE_YEAR", level: 1, price: "879.99",
     tr: { name: "Styleland Plus Yıllık", description: "Sınırsız Muadil Bul, deneme ve mesaj" },
     en: { name: "Styleland Plus Yearly", description: "Unlimited dupe search, try-on, messages" } },
-  { productId: "app.styleland.social.plus.monthly", name: "Styleland Plus Aylık", period: "ONE_MONTH", level: 2, price: "49.99",
+  { productId: "app.styleland.social.plus.monthly", name: "Styleland Plus Aylık", period: "ONE_MONTH", level: 2, price: "79.99",
     tr: { name: "Styleland Plus Aylık", description: "Sınırsız Muadil Bul, deneme ve mesaj" },
     en: { name: "Styleland Plus Monthly", description: "Unlimited dupe search, try-on, messages" } },
 ];
@@ -110,8 +110,14 @@ for (const p of PRODUCTS) {
   }
 
   // fiyat: Türkiye fiyat noktası + Apple'ın diğer bölgeler için denk fiyatları
-  const hasPrice = (await api("GET", `/v1/subscriptions/${sub.id}/prices?limit=1`)).data.length > 0;
-  if (!hasPrice) {
+  const trPrice = async () => {
+    const j = await api("GET", `/v1/subscriptions/${sub.id}/prices?filter[territory]=TUR&include=subscriptionPricePoint&limit=50`);
+    return (j.included ?? []).filter((x) => x.type === "subscriptionPricePoints").map((x) => Number(x.attributes.customerPrice));
+  };
+  const before = await trPrice();
+  const priceChanged = !(before.length === 1 && before[0] === Number(p.price));
+  if (priceChanged) {
+    if (before.length) console.log(`  eski Türkiye fiyatı: ${before.join(", ")} TRY`);
     let points = [];
     let next = `/v1/subscriptions/${sub.id}/pricePoints?filter[territory]=TUR&limit=200`;
     while (next) {
@@ -120,9 +126,11 @@ for (const p of PRODUCTS) {
       next = j.links?.next ?? null;
     }
     const want = Number(p.price);
-    points = points.filter((x) => Number(x.attributes.customerPrice) >= want).sort((a, b) => Number(a.attributes.customerPrice) - Number(b.attributes.customerPrice));
-    const tr = points[0];
-    if (!tr) throw new Error(`Türkiye fiyat noktası bulunamadı: ${p.price}`);
+    const tr = points.find((x) => Number(x.attributes.customerPrice) === want);
+    if (!tr) {
+      const near = points.map((x) => Number(x.attributes.customerPrice)).sort((a, b) => Math.abs(a - want) - Math.abs(b - want)).slice(0, 6);
+      throw new Error(`Türkiye fiyat noktası yok: ${p.price} (en yakınlar: ${near.join(", ")})`);
+    }
     console.log(`  Türkiye fiyatı: ${tr.attributes.customerPrice} TRY`);
     const all = [tr];
     let eq = `/v1/subscriptionPricePoints/${tr.id}/equalizations?limit=200`;
@@ -137,15 +145,22 @@ for (const p of PRODUCTS) {
         await api("POST", "/v1/subscriptionPrices", { data: { type: "subscriptionPrices", attributes: { preserveCurrentPrice: false }, relationships: { subscription: rel("subscriptions", sub.id), subscriptionPricePoint: rel("subscriptionPricePoints", pt.id) } } });
         ok++;
       } catch (e) {
-        if (e.status !== 409) console.log(`  fiyat atlandı: ${e.message}`);
+        console.log(`  fiyat atlandı: ${e.message}`);
       }
     }
-    console.log(`  fiyat ayarlandı: ${ok} bölge`);
+    console.log(`  fiyat ayarlandı: ${ok} / ${all.length} bölge`);
+    const after = await trPrice();
+    console.log(`  yeni Türkiye fiyatı: ${after.join(", ")} TRY`);
+    if (!after.includes(want)) throw new Error("yeni fiyat App Store'da görünmüyor");
   } else console.log("  fiyat zaten var");
 
   // inceleme ekran görüntüsü
   if (shot) {
     const cur = await api("GET", `/v1/subscriptions/${sub.id}/appStoreReviewScreenshot`).catch(() => ({ data: null }));
+    if (cur.data && priceChanged) { // eski fiyatı gösteren görsel yenilenir
+      await api("DELETE", `/v1/subscriptionAppStoreReviewScreenshots/${cur.data.id}`);
+      cur.data = null;
+    }
     if (!cur.data) {
       const res = (await api("POST", "/v1/subscriptionAppStoreReviewScreenshots", { data: { type: "subscriptionAppStoreReviewScreenshots", attributes: { fileName: "abonelik.png", fileSize: shot.length }, relationships: { subscription: rel("subscriptions", sub.id) } } })).data;
       for (const op of res.attributes.uploadOperations) {
