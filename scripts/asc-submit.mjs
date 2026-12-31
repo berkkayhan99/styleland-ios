@@ -132,8 +132,8 @@ console.log(`yapı bağlandı: ${BUILD}`);
 
 // 2b) "Bu sürümdeki yenilikler" (ilk sürümde alan yoktur; güncellemede zorunlu)
 const NEWS = {
-  tr: "• Sesli aramada kilit tuşu görüşmeyi artık kapatmaz; görüşme yalnız Bitir'e basınca biter.\n• Hata düzeltmeleri ve iyileştirmeler.",
-  en: "• The lock button no longer ends a voice call; calls end only when you tap End.\n• Bug fixes and improvements.",
+  tr: "• Sesli aramada kilit tuşu görüşmeyi artık kapatmaz; görüşme yalnız Bitir'e basınca biter.\n• Bağlantı zayıfken sayfa sessizce yeniden denenir, internet gelince kaldığın yerden açılır.\n• Yeni sürüm çıktığında uygulama haber verir.\n• Hata düzeltmeleri ve iyileştirmeler.",
+  en: "• The lock button no longer ends a voice call; calls end only when you tap End.\n• On a weak connection pages retry quietly and reopen where you left off.\n• The app lets you know when a new version is available.\n• Bug fixes and improvements.",
 };
 const locs = (await api("GET", `/v1/appStoreVersions/${v.id}/appStoreVersionLocalizations?limit=50`)).data;
 if (!locs.length) throw new Error("sürümün mağaza metni yok");
@@ -184,6 +184,16 @@ if (!(det2.attributes.notes ?? "").includes("CallKit and PushKit")) {
   if (notes.length > 4000) throw new Error("inceleme notu 4000 karakteri aşıyor");
   await api("PATCH", `/v1/appStoreReviewDetails/${det2.id}`, { data: { type: "appStoreReviewDetails", id: det2.id, attributes: { notes } } });
   console.log("inceleme notuna arama açıklaması eklendi");
+}
+
+// reklam kitaplığı pakette ama kapalı: Apple'a açıkça yazılır (gizli / uyuyan özellik sayılmasın, kural 2.3.1)
+const ADS = `\n\nVersion ${VERSION}: the binary includes the Google Mobile Ads SDK, but ads are currently turned off: the SDK is not started and no ad is requested or shown. We plan to turn on one small, non-personalized banner on the Explore and Similar Products result screens later, after updating the App Privacy answers. There is no tracking and no App Tracking Transparency prompt.`;
+const det3 = (await api("GET", `/v1/appStoreVersions/${v.id}/appStoreReviewDetail`)).data;
+if (!(det3.attributes.notes ?? "").includes("Google Mobile Ads SDK")) {
+  const notes = (det3.attributes.notes ?? "") + ADS;
+  if (notes.length > 4000) throw new Error("inceleme notu 4000 karakteri aşıyor");
+  await api("PATCH", `/v1/appStoreReviewDetails/${det3.id}`, { data: { type: "appStoreReviewDetails", id: det3.id, attributes: { notes } } });
+  console.log("inceleme notuna reklam kitaplığı açıklaması eklendi");
 }
 
 if (onlySave) {
