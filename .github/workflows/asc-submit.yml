@@ -9,6 +9,7 @@ on:
       yapi: { description: "Yapı numarası", type: string, required: true }
       gonder: { description: "Değişiklik yap (kapalıysa yalnız okur)", type: boolean, default: false }
       yalniz_kaydet: { description: "Sürümü ve mağaza metnini kaydet, incelemeye gönderme", type: boolean, default: false }
+      yalniz_metin: { description: "Yalnız düzenlenebilir sürümün ad / alt başlık / anahtar kelimelerini yaz", type: boolean, default: false }
 
 permissions:
   contents: read
@@ -32,4 +33,5 @@ jobs:
           BUILD: ${{ inputs.yapi }}
           SEND: ${{ inputs.gonder }}
           ONLY_SAVE: ${{ inputs.yalniz_kaydet }}
+          ONLY_TEXT: ${{ inputs.yalniz_metin }}
         run: node scripts/asc-submit.mjs

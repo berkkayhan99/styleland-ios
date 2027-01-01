@@ -3,12 +3,14 @@
 import crypto from "node:crypto";
 
 const APP_ID = "6850149667";
-const { APP_STORE_CONNECT_ISSUER_ID: iss, APP_STORE_CONNECT_KEY_IDENTIFIER: kid, APP_STORE_CONNECT_PRIVATE_KEY: pem, VERSION, BUILD, SEND, ONLY_SAVE } = process.env;
+const { APP_STORE_CONNECT_ISSUER_ID: iss, APP_STORE_CONNECT_KEY_IDENTIFIER: kid, APP_STORE_CONNECT_PRIVATE_KEY: pem, VERSION, BUILD, SEND, ONLY_SAVE, ONLY_TEXT } = process.env;
 if (!iss || !kid || !pem) throw new Error("App Store Connect gizlileri eksik");
 if (!/^\d+\.\d+\.\d+$/.test(VERSION ?? "") || !/^\d+$/.test(BUILD ?? "")) throw new Error("sürüm / yapı geçersiz");
 const send = SEND === "true";
 /** true: sürüm açılır, yapı ve mağaza metni kaydedilir, ama incelemeye GÖNDERİLMEZ (önce App Store Connect'te bakılır). */
 const onlySave = ONLY_SAVE === "true";
+/** true: yalnız düzenlenebilir sürümün Türkçe adı, alt başlığı ve anahtar kelimeleri yazılır; yapıya ve gönderime dokunulmaz. */
+const onlyText = ONLY_TEXT === "true";
 
 const b64u = (b) => Buffer.from(b).toString("base64url");
 function jwt() {
@@ -29,6 +31,30 @@ async function api(method, path, body) {
     throw new Error(`${method} ${path.split("?")[0]} → ${r.status}: ${flat.map((e) => `${e.code}: ${e.detail ?? e.title}`).join(" | ")}`);
   }
   return j;
+}
+const ASO_TR = {
+  name: "Styleland: Kombin & Gardırop",
+  subtitle: "Ne Giysem? Muadil, Sanal Kabin",
+  keywords: "dolap,önerisi,stil,asistanı,yapay,zeka,kıyafet,deneme,outfit,moda,benzer,ucuz,giyim,stilist,ootd",
+};
+async function writeAso(ver, verLocs) {
+  if ([...ASO_TR.name].length > 30 || [...ASO_TR.subtitle].length > 30 || [...ASO_TR.keywords].length > 100) throw new Error("ASO metni sınırı aşıyor");
+  for (const l of verLocs.filter((x) => x.attributes.locale.startsWith("tr"))) {
+    await api("PATCH", `/v1/appStoreVersionLocalizations/${l.id}`, { data: { type: "appStoreVersionLocalizations", id: l.id, attributes: { keywords: ASO_TR.keywords } } });
+    console.log(`anahtar kelimeler ${l.attributes.locale} (${ver.attributes.versionString}): ${ASO_TR.keywords}`);
+  }
+  // yeni sürüm açılınca Apple düzenlenebilir uygulama bilgisini birkaç saniye içinde oluşturur
+  let openInfo;
+  for (let i = 0; i < 8 && !openInfo; i++) {
+    if (i) await sleep(10_000);
+    const infos = (await api("GET", `/v1/apps/${APP_ID}/appInfos?limit=5`)).data;
+    openInfo = infos.find((x) => (x.attributes.state ?? x.attributes.appStoreState) === "PREPARE_FOR_SUBMISSION");
+  }
+  if (!openInfo) throw new Error("düzenlenebilir uygulama bilgisi yok: ad / alt başlık yazılamadı");
+  for (const l of (await api("GET", `/v1/appInfos/${openInfo.id}/appInfoLocalizations?limit=50`)).data.filter((x) => x.attributes.locale.startsWith("tr"))) {
+    await api("PATCH", `/v1/appInfoLocalizations/${l.id}`, { data: { type: "appInfoLocalizations", id: l.id, attributes: { name: ASO_TR.name, subtitle: ASO_TR.subtitle } } });
+    console.log(`ad ${l.attributes.locale}: ${ASO_TR.name} · alt başlık: ${ASO_TR.subtitle}`);
+  }
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const st = (v) => v.attributes.appVersionState ?? v.attributes.appStoreState;
@@ -92,6 +118,13 @@ if (!send) {
     }
   });
 }
+if (onlyText) {
+  const ed = list.find((x) => x.attributes.versionString === VERSION && EDITABLE.includes(st(x)));
+  if (!ed) throw new Error(`düzenlenebilir ${VERSION} sürümü yok: yalnız metin yazılamadı`);
+  await writeAso(ed, (await api("GET", `/v1/appStoreVersions/${ed.id}/appStoreVersionLocalizations?limit=50`)).data);
+  console.log("YALNIZ METİN: yapıya ve incelemeye dokunulmadı");
+  process.exit(0);
+}
 if (!send) {
   console.log("YALNIZ OKUMA: hiçbir şey değiştirilmedi");
   process.exit(0);
@@ -143,28 +176,8 @@ for (const l of locs) {
   console.log(`metin ${l.attributes.locale}: açıklama ${l.attributes.description?.length ?? 0} karakter, ekran görüntüsü grubu ${sets}, yenilikler yazıldı`);
 }
 
-// 2c) ASO (Türkçe): alt başlık uygulama bilgisinde, anahtar kelimeler sürüm metninde. Yalnız yeni sürümle değişir.
-const ASO_TR = {
-  subtitle: "Ne Giysem? Muadil, Sanal Kabin",
-  keywords: "gardırop,önerisi,stil,asistanı,yapay,zeka,kıyafet,deneme,outfit,moda,benzer,ucuz,giyim,stilist,ootd",
-};
-if ([...ASO_TR.subtitle].length > 30 || [...ASO_TR.keywords].length > 100) throw new Error("ASO metni sınırı aşıyor");
-for (const l of locs.filter((x) => x.attributes.locale.startsWith("tr"))) {
-  await api("PATCH", `/v1/appStoreVersionLocalizations/${l.id}`, { data: { type: "appStoreVersionLocalizations", id: l.id, attributes: { keywords: ASO_TR.keywords } } });
-  console.log(`anahtar kelimeler ${l.attributes.locale}: ${ASO_TR.keywords}`);
-}
-// yeni sürüm açılınca Apple düzenlenebilir uygulama bilgisini birkaç saniye içinde oluşturur
-let openInfo;
-for (let i = 0; i < 8 && !openInfo; i++) {
-  if (i) await sleep(10_000);
-  const infos = (await api("GET", `/v1/apps/${APP_ID}/appInfos?limit=5`)).data;
-  openInfo = infos.find((x) => (x.attributes.state ?? x.attributes.appStoreState) === "PREPARE_FOR_SUBMISSION");
-}
-if (!openInfo) throw new Error("düzenlenebilir uygulama bilgisi yok: alt başlık yazılamadı");
-for (const l of (await api("GET", `/v1/appInfos/${openInfo.id}/appInfoLocalizations?limit=50`)).data.filter((x) => x.attributes.locale.startsWith("tr"))) {
-  await api("PATCH", `/v1/appInfoLocalizations/${l.id}`, { data: { type: "appInfoLocalizations", id: l.id, attributes: { subtitle: ASO_TR.subtitle } } });
-  console.log(`alt başlık ${l.attributes.locale}: ${ASO_TR.subtitle}`);
-}
+// 2c) ASO (Türkçe): ad ve alt başlık uygulama bilgisinde, anahtar kelimeler sürüm metninde. Yalnız yeni sürümle değişir.
+await writeAso(v, locs);
 
 // 3) inceleme notuna ek (içerik yazdırılmaz)
 const NOTE = `\n\nVersion ${VERSION}: Messages now include one-to-one voice calls (phone icon in a chat); the microphone is used only during a call and nothing is recorded. Push notifications for messages, comments and calls are optional and asked once. Safety: posts, comments, stories, messages, profiles and AI try-on results can be reported in the app (Şikâyet et); accounts can be blocked from the profile or the chat; reports are reviewed within 24 hours. Child safety standards: https://styleland.com.tr/cocuk-guvenligi. AI features ask for permission before the first photo is sent. AI features and messages have a free daily limit that resets at midnight (Turkey time); when the AI service is busy, try-on shows a quick on-device preview instead. There is no paid content, purchase or subscription in this version and no purchase code in the binary.`;
