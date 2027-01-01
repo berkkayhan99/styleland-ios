@@ -165,8 +165,8 @@ console.log(`yapı bağlandı: ${BUILD}`);
 
 // 2b) "Bu sürümdeki yenilikler" (ilk sürümde alan yoktur; güncellemede zorunlu)
 const NEWS = {
-  tr: "• Sesli aramada kilit tuşu görüşmeyi artık kapatmaz; görüşme yalnız Bitir'e basınca biter.\n• Hata düzeltmeleri ve iyileştirmeler.",
-  en: "• The lock button no longer ends a voice call; calls end only when you tap End.\n• Bug fixes and improvements.",
+  tr: "• Zayıf bağlantıda uygulama kendini toparlar; \"Bağlantı yok\" ekranı yalnız gerçekten internet yokken çıkar ve bağlantı gelince kaldığın sayfa açılır.\n• Sesli aramada kilit tuşu görüşmeyi artık kapatmaz; görüşme yalnız Bitir'e basınca biter.\n• Hata düzeltmeleri ve iyileştirmeler.",
+  en: "• The app now recovers on weak connections; the \"No connection\" screen appears only when you are really offline and reopens your page when the connection returns.\n• The lock button no longer ends a voice call; calls end only when you tap End.\n• Bug fixes and improvements.",
 };
 const locs = (await api("GET", `/v1/appStoreVersions/${v.id}/appStoreVersionLocalizations?limit=50`)).data;
 if (!locs.length) throw new Error("sürümün mağaza metni yok");
