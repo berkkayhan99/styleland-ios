@@ -243,7 +243,18 @@
 	<key>CAPACITOR_DEBUG</key>
 	<string>$(CAPACITOR_DEBUG)</string>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>en</string>
+	<string>tr</string>
+	<!-- App Store'daki dil listesi ve iOS'un kendi ekranlarının dili; arayüz çevirisi sitede -->
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>tr</string>
+		<string>en</string>
+		<string>de</string>
+		<string>fr</string>
+		<string>es</string>
+		<string>ru</string>
+		<string>ar</string>
+	</array>
 	<key>CFBundleDisplayName</key>
         <string>Styleland</string>
 	<key>CFBundleExecutable</key>

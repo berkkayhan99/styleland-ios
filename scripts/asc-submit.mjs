@@ -146,7 +146,7 @@ for (const l of locs) {
 // 2c) ASO (Türkçe): alt başlık uygulama bilgisinde, anahtar kelimeler sürüm metninde. Yalnız yeni sürümle değişir.
 const ASO_TR = {
   subtitle: "Ne Giysem? Muadil, Sanal Kabin",
-  keywords: "gardırop,önerisi,stil,asistanı,yapay,zeka,kıyafet,deneme,outfit,moda,benzer,ucuz,giyim,stilist,ootd",
+  keywords: "dolap,önerisi,stil,asistanı,yapay,zeka,kıyafet,deneme,outfit,moda,benzer,ucuz,giyim,stilist,ootd",
 };
 if ([...ASO_TR.subtitle].length > 30 || [...ASO_TR.keywords].length > 100) throw new Error("ASO metni sınırı aşıyor");
 for (const l of locs.filter((x) => x.attributes.locale.startsWith("tr"))) {
@@ -164,6 +164,33 @@ if (!openInfo) throw new Error("düzenlenebilir uygulama bilgisi yok: alt başl�
 for (const l of (await api("GET", `/v1/appInfos/${openInfo.id}/appInfoLocalizations?limit=50`)).data.filter((x) => x.attributes.locale.startsWith("tr"))) {
   await api("PATCH", `/v1/appInfoLocalizations/${l.id}`, { data: { type: "appInfoLocalizations", id: l.id, attributes: { subtitle: ASO_TR.subtitle } } });
   console.log(`alt başlık ${l.attributes.locale}: ${ASO_TR.subtitle}`);
+}
+
+// 2d) İngilizce mağaza sayfası (en-GB: Türkiye dahil çoğu ülkede ikinci mağaza dili, anahtar kelimeleri orada da aranır).
+// Ekran görüntüsü verilmez: Apple birincil dildekini (Türkçe) gösterir.
+const EN = {
+  "name": "Styleland: Closet & Outfits",
+  "subtitle": "Dupe Finder & Virtual Try-On",
+  "keywords": "wardrobe,planner,stylist,fashion,style,clothes,fitting,room,ootd,lookbook,capsule,weather,ai,similar",
+  "description": "Don't know what to wear? Styleland is an AI style assistant that builds outfits from the clothes you already own and finds similar, cheaper versions of the pieces you love.\n\nMY CLOSET\nSnap your clothes. Styleland detects type and colour automatically and sorts them into categories. See what you wear most and least.\n\nSURPRISE ME\nReady-to-wear outfits from your own closet, matched to today's weather and your style. Save any look with one tap.\n\nFIND A DUPE\nUpload a photo or paste a product link. Styleland analyses type, colour, cut and texture, then finds similar items from different brands, including cheaper ones.\n\nTRY IT ON\nAdd a full-length photo and see how a piece looks on you.\n\nSTYLE IT BEFORE YOU BUY\nDoes that item really fit your wardrobe? Snap it or paste its link.\n- Get 3-5 outfits built from your closet.\n- See a Closet Match Score.\n- Learn which pieces are missing.\n\nCOMMUNITY\nShare outfits, follow inspiring closets and discover new pieces through tagged posts.\n\nPRIVACY\n- No ads and no tracking cookies.\n- Dupe-search photos are never stored.\n- Delete your account any time from inside the app.\n\nLanguages: English, Türkçe, Deutsch, Français, Español, Русский, العربية."
+};
+if ([...EN.name].length > 30 || [...EN.subtitle].length > 30 || [...EN.keywords].length > 100) throw new Error("İngilizce mağaza metni sınırı aşıyor");
+{
+  const LOC = "en-GB";
+  const upsert = async (type, parentType, parentId, list, attributes) => {
+    const old = list.find((x) => x.attributes.locale === LOC);
+    if (old) return api("PATCH", `/v1/${type}/${old.id}`, { data: { type, id: old.id, attributes } });
+    return api("POST", `/v1/${type}`, { data: { type, attributes: { locale: LOC, ...attributes }, relationships: { [parentType === "appInfos" ? "appInfo" : "appStoreVersion"]: { data: { type: parentType, id: parentId } } } } });
+  };
+  const trOf = (ls) => ls.find((x) => x.attributes.locale.startsWith("tr"))?.attributes ?? {};
+  const infoLocs = async () => (await api("GET", `/v1/appInfos/${openInfo.id}/appInfoLocalizations?limit=50`)).data;
+  const privacyPolicyUrl = trOf(await infoLocs()).privacyPolicyUrl;
+  await upsert("appInfoLocalizations", "appInfos", openInfo.id, await infoLocs(), { name: EN.name, subtitle: EN.subtitle, ...(privacyPolicyUrl ? { privacyPolicyUrl } : {}) });
+  // bir dil eklenince Apple diğer kaydı kendisi açabilir: liste yeniden okunur
+  const verLocs = (await api("GET", `/v1/appStoreVersions/${v.id}/appStoreVersionLocalizations?limit=50`)).data;
+  const { supportUrl, marketingUrl } = trOf(verLocs);
+  await upsert("appStoreVersionLocalizations", "appStoreVersions", v.id, verLocs, { description: EN.description, keywords: EN.keywords, whatsNew: NEWS.en, ...(supportUrl ? { supportUrl } : {}), ...(marketingUrl ? { marketingUrl } : {}) });
+  console.log(`İngilizce mağaza sayfası: "${EN.name}", "${EN.subtitle}", anahtar kelimeler ${EN.keywords}`);
 }
 
 // 3) inceleme notuna ek (içerik yazdırılmaz)

@@ -2,9 +2,7 @@ import UIKit
 import Capacitor
 import SafariServices
 import AuthenticationServices
-#if STYLELAND_PLUS
 import StoreKit
-#endif
 import UserNotifications
 import AVFoundation
 import WebKit
@@ -231,7 +229,24 @@ public class StyleAppPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "info", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openStore", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "review", returnType: CAPPluginReturnPromise),
     ]
+
+    /// App Store'un kendi puan penceresi (ne zaman sorulacağı: src/lib/app-review.ts). Çıkıp çıkmayacağına iOS karar verir.
+    @objc func review(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard let scene = UIApplication.shared.connectedScenes.first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene else {
+                call.reject("Uygulama önde değil")
+                return
+            }
+            if #available(iOS 16.0, *) {
+                AppStore.requestReview(in: scene)
+            } else {
+                SKStoreReviewController.requestReview(in: scene)
+            }
+            call.resolve()
+        }
+    }
 
     @objc func info(_ call: CAPPluginCall) {
         let b = Bundle.main.infoDictionary
