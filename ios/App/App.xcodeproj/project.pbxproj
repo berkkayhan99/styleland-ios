@@ -21,6 +21,8 @@
 		7A11CA110000000000000005 /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = 7A11CA110000000000000004 /* WebRTC */; };
 		5A4E5A4E0000000000000004 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5A4E0000000000000001 /* ShareViewController.swift */; };
 		5A4E5A4E0000000000000005 /* StylelandShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5A4E5A4E0000000000000003 /* StylelandShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		5A4E5A4E0000000000000017 /* PendingShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5A4E0000000000000019 /* PendingShare.swift */; };
+		5A4E5A4E0000000000000018 /* PendingShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5A4E0000000000000019 /* PendingShare.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -64,6 +66,7 @@
 		5A4E5A4E0000000000000001 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		5A4E5A4E0000000000000002 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		5A4E5A4E0000000000000003 /* StylelandShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = StylelandShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		5A4E5A4E0000000000000019 /* PendingShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingShare.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -127,6 +130,7 @@
 			isa = PBXGroup;
 			children = (
 				5A4E5A4E0000000000000001 /* ShareViewController.swift */,
+				5A4E5A4E0000000000000019 /* PendingShare.swift */,
 				5A4E5A4E0000000000000002 /* Info.plist */,
 			);
 			path = StylelandShare;
@@ -274,6 +278,7 @@
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				7A11CA110000000000000001 /* CallEngine.swift in Sources */,
 				9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */,
+				5A4E5A4E0000000000000018 /* PendingShare.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -282,6 +287,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				5A4E5A4E0000000000000004 /* ShareViewController.swift in Sources */,
+				5A4E5A4E0000000000000017 /* PendingShare.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -477,6 +483,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = NO;
+				CODE_SIGN_ENTITLEMENTS = StylelandShare/StylelandShare.entitlements;
 				INFOPLIST_FILE = StylelandShare/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -500,6 +507,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = NO;
+				CODE_SIGN_ENTITLEMENTS = StylelandShare/StylelandShare.entitlements;
 				INFOPLIST_FILE = StylelandShare/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (

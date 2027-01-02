@@ -1,34 +1,34 @@
 import XCTest
+/// Gerçek paylaş menüsü → Styleland → Tamam → uygulama açılır. Sepet adresi sistem günlüğünden denetlenir (PAYLAS_AC).
 final class PaylasTest: XCTestCase {
     let sl = XCUIApplication(bundleIdentifier: "app.styleland.social")
-    func git(_ dugme: String, _ aranan: String, kapali: Bool) {
-        if kapali { sl.terminate() } else { sl.launch(); sleep(10) }
+    override func setUp() { continueAfterFailure = false }
+    func git(_ dugme: String, kapali: Bool) {
+        sl.launch(); sleep(8)
+        if kapali { sl.terminate() }
         let app = XCUIApplication(); app.launch()
         app.buttons[dugme].firstMatch.tap()
-        sleep(4)
-        let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let yerler = [app, sb, XCUIApplication(bundleIdentifier: "com.apple.SharingUIService")]
-        var hedef: XCUIElement?
-        for _ in 0..<10 where hedef == nil {
-            for y in yerler where hedef == nil {
-                let e = y.descendants(matching: .any).matching(NSPredicate(format: "label == 'Styleland' AND (elementType == %d OR elementType == %d)", XCUIElement.ElementType.cell.rawValue, XCUIElement.ElementType.button.rawValue)).firstMatch
-                if e.exists { hedef = e }
+        let hucre = app.cells.matching(NSPredicate(format: "label == 'Styleland'")).firstMatch
+        XCTAssertTrue(hucre.waitForExistence(timeout: 30), "menüde Styleland yok")
+        sleep(2); hucre.tap()
+        let uzanti = XCUIApplication(bundleIdentifier: "app.styleland.social.share")
+        var tamam: XCUIElement?
+        for _ in 0..<45 where tamam == nil {
+            for y in [app, uzanti] where tamam == nil {
+                let b = y.buttons["styleland-tamam"].firstMatch
+                if b.exists { tamam = b }
             }
-            if hedef == nil { sleep(1) }
+            if tamam == nil { sleep(1) }
         }
-        ek("menu-\(dugme)")
-        guard let h = hedef else { print("PAYLAS_AGAC \(app.debugDescription)"); XCTFail("menüde Styleland yok"); return }
-        h.tap()
-        XCTAssertTrue(sl.wait(for: .runningForeground, timeout: 25), "Styleland öne gelmedi")
-        sleep(22)
+        ek("kart-\(dugme)")
+        XCTAssertNotNil(tamam, "onay kartı gelmedi")
+        tamam?.tap(); sleep(2)
+        sl.activate()
+        XCTAssertTrue(sl.wait(for: .runningForeground, timeout: 25), "Styleland açılmadı")
+        sleep(25)
         ek("sonuc-\(dugme)")
-        let web = sl.webViews.firstMatch
-        XCTAssertTrue(web.exists, "sayfa yok")
-        let yazilar = web.descendants(matching: .any).allElementsBoundByIndex.prefix(250).map { "\($0.label) \($0.value as? String ?? "")" }.joined(separator: " | ")
-        print("PAYLAS_SONUC \(dugme): \(yazilar.prefix(1800))")
-        XCTAssertTrue(yazilar.contains(aranan), "paylaşılan bağlantı sepet sayfasında görünmüyor")
     }
     func ek(_ ad: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = ad; a.lifetime = .keepAlways; add(a) }
-    func test1AcikkenBaglanti() { git("PAYLAS_BAGLANTI", "example.com", kapali: false) }
-    func test2KapaliykenYazi() { git("PAYLAS_YAZI", "example.com", kapali: true) }
+    func test1AcikkenBaglanti() { git("PAYLAS_BAGLANTI", kapali: false) }
+    func test2KapaliykenYazi() { git("PAYLAS_YAZI", kapali: true) }
 }

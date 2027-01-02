@@ -138,7 +138,7 @@ jobs:
         run: |
           mkdir -p build
           derle() { xcodebuild "$@" > "build/$AD.log" 2>&1 || { grep -E "error:" -A3 "build/$AD.log" | head -n 60; tail -n 25 "build/$AD.log"; return 1; }; }
-          AD=app derle -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO build
+          AD=app derle -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES build
           ls build/sim/Build/Products/Debug-iphonesimulator/App.app/PlugIns
           gem list -i xcodeproj > /dev/null || sudo gem install xcodeproj --no-document
           cd test-sayfasi/paylas && ruby proje.rb
@@ -151,7 +151,11 @@ jobs:
           xcodebuild test -project test-sayfasi/paylas/Paylas.xcodeproj -scheme Paylas -destination "id=$UDID" -derivedDataPath build/paylas -resultBundlePath build/paylas.xcresult CODE_SIGNING_ALLOWED=NO > build/paylas.log 2>&1
           K=$?
           grep -E "error:|PAYLAS_|Test Case|Executed|TEST (FAILED|SUCCEEDED)" build/paylas.log | cut -c1-2500 | head -n 60
-          xcrun simctl spawn "$UDID" log show --last 12m --style compact --predicate 'eventMessage CONTAINS "PAYLAS_AC"' | tail -n 6 || true
+          xcrun simctl spawn "$UDID" log show --last 15m --style compact --predicate 'eventMessage CONTAINS "PAYLAS_AC"' | grep -v 'run noninteractively' > build/paylas-gunluk.txt || true
+          tail -n 12 build/paylas-gunluk.txt
+          for a in 'cart?text=https%3A%2F%2Fexample.com%2Furun%3Frenk%3Da%2Bb%26beden%3DM' 'cart?text=Keten%20g%C3%B6mlek%20https%3A%2F%2Fexample.com%2Furun-2'; do
+            grep -qF "$a" build/paylas-gunluk.txt && echo "✓ sepet adresi: $a" || { echo "::error::sepet adresi yok: $a"; K=1; }
+          done
           xcrun xcresulttool export attachments --path build/paylas.xcresult --output-path build/paylas-ekran || true
           exit $K
       - uses: actions/upload-artifact@v4

@@ -8,5 +8,10 @@
 	<array>
 		<string>Default</string>
 	</array>
+	<!-- paylaş menüsünden gelen bağlantı (StylelandShare/PendingShare.swift) -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>F73TYBQ5XR.app.styleland.social</string>
+	</array>
 </dict>
 </plist>
