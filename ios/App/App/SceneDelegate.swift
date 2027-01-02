@@ -23,6 +23,10 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if let url = connectionOptions.urlContexts.first?.url, Self.isGoogleReturn(url) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in self?.resumeGoogle(url) }
         }
+        // uygulama kapalıyken paylaş menüsünden açıldıysa
+        if let url = connectionOptions.urlContexts.first?.url, let dest = Self.sharedTarget(url) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in self?.load(dest) }
+        }
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
@@ -30,11 +34,36 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             resumeGoogle(url)
             return
         }
+        if let url = URLContexts.first?.url, let dest = Self.sharedTarget(url) {
+            load(dest)
+            return
+        }
         SceneDelegateProxy.shared.scene(scene, openURLContexts: URLContexts)
     }
 
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
         SceneDelegateProxy.shared.scene(scene, continue: userActivity)
+    }
+
+    // MARK: - Paylaş menüsü (StylelandShare/ShareViewController.swift)
+    // app.styleland.social://paylas?text=… → sepette ön izleme. Otomatik kayıt yok: kullanıcı onaylar.
+    // Adres her zaman Styleland'in sepet sayfasıdır; paylaşılan bağlantı yalnızca metin olarak taşınır.
+
+    static func sharedTarget(_ url: URL) -> URL? {
+        guard url.scheme == "app.styleland.social", url.host == "paylas",
+              let text = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name == "text" })?.value?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty, text.count <= 4000
+        else { return nil }
+        // "+" ve "&" sunucuda boşluk ya da ayraç sayılmasın
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        guard let q = text.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+        return URL(string: "https://styleland.com.tr/cart?text=\(q)")
+    }
+
+    private func load(_ url: URL) {
+        (window?.rootViewController as? CAPBridgeViewController)?.webView?.load(URLRequest(url: url))
     }
 
     // MARK: - Google ile giriş dönüşü

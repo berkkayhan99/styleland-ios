@@ -31,3 +31,12 @@ else {
   });
   console.log("Bildirim yetkisi açıldı");
 }
+
+// Paylaş menüsü uzantısının kendi App ID'si (app.styleland.social.share). Yoksa açılır; ek yetki istemez.
+const shareId = `${BUNDLE_ID}.share`;
+const share = (await api("GET", `/v1/bundleIds?filter[identifier]=${shareId}&limit=50`)).data.find((b) => b.attributes.identifier === shareId);
+if (share) console.log("Paylaşım uzantısı kimliği zaten var");
+else {
+  await api("POST", "/v1/bundleIds", { data: { type: "bundleIds", attributes: { identifier: shareId, name: "Styleland Share", platform: "IOS" } } });
+  console.log("Paylaşım uzantısı kimliği açıldı");
+}
