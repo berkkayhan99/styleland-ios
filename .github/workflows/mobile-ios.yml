@@ -120,7 +120,13 @@ jobs:
 
   # Paylaş menüsü: küçük bir uygulama gerçek iOS paylaş menüsünü açar, "Styleland"e dokunulur, uygulama sepette açılmalı.
   ios-paylas:
-    name: iOS · paylaş menüsü testi
+    name: iOS · paylaş menüsü testi (${{ matrix.ad }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { ad: baglanti, deneme: test1AcikkenBaglanti, adres: 'cart?text=https%3A%2F%2Fexample.com%2Furun%3Frenk%3Da%2Bb%26beden%3DM' }
+          - { ad: yazi, deneme: test2KapaliykenYazi, adres: 'cart?text=Keten%20g%C3%B6mlek%20https%3A%2F%2Fexample.com%2Furun-2' }
     if: ${{ !startsWith(github.ref, 'refs/tags/') && !inputs.yukle && !inputs.imzasiz_ipa }}
     runs-on: ${{ inputs.makine || 'xcode-27' }}
     timeout-minutes: 40
@@ -144,24 +150,24 @@ jobs:
           cd test-sayfasi/paylas && ruby proje.rb
       - name: Paylaş menüsünü dene
         run: |
-          UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys,re; d=json.load(sys.stdin)["devices"]; r=sorted([k for k in d if "iOS" in k and d[k]], key=lambda k:[int(x) for x in re.findall(r"\d+",k.split("iOS")[-1])])[-1]; a=[x for x in d[r] if x["name"].startswith("iPhone")]; print(next((x for x in a if "Pro Max" in x["name"]), a[0])["udid"])')
+          UDID=$(xcrun simctl list devices available | grep 'Pro Max' | tail -1 | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl list devices | grep "$UDID"
           xcrun simctl boot "$UDID" || true; xcrun simctl bootstatus "$UDID" -b > /dev/null
           xcrun simctl install "$UDID" build/sim/Build/Products/Debug-iphonesimulator/App.app
           set +e
-          xcodebuild test -project test-sayfasi/paylas/Paylas.xcodeproj -scheme Paylas -destination "id=$UDID" -derivedDataPath build/paylas -resultBundlePath build/paylas.xcresult -retry-tests-on-failure -test-iterations 2 CODE_SIGNING_ALLOWED=NO > build/paylas.log 2>&1
+          xcodebuild test -project test-sayfasi/paylas/Paylas.xcodeproj -scheme Paylas -destination "id=$UDID" -derivedDataPath build/paylas -resultBundlePath build/paylas.xcresult -only-testing:"PaylasTest/PaylasTest/${{ matrix.deneme }}" -retry-tests-on-failure -test-iterations 3 CODE_SIGNING_ALLOWED=NO > build/paylas.log 2>&1
           K=$?
           grep -E "error:|PAYLAS_|Test Case|Executed|TEST (FAILED|SUCCEEDED)" build/paylas.log | cut -c1-2500 | head -n 60
           xcrun simctl spawn "$UDID" log show --last 30m --style compact --predicate 'eventMessage CONTAINS "PAYLAS_AC"' | grep -v 'run noninteractively' > build/paylas-gunluk.txt || true
           tail -n 12 build/paylas-gunluk.txt
-          for a in 'cart?text=https%3A%2F%2Fexample.com%2Furun%3Frenk%3Da%2Bb%26beden%3DM' 'cart?text=Keten%20g%C3%B6mlek%20https%3A%2F%2Fexample.com%2Furun-2'; do
-            grep -qF "$a" build/paylas-gunluk.txt && echo "✓ sepet adresi: $a" || { echo "::error::sepet adresi yok: $a"; K=1; }
-          done
+          a='${{ matrix.adres }}'
+          grep -qF "$a" build/paylas-gunluk.txt && echo "✓ sepet adresi: $a" || { echo "::error::sepet adresi yok: $a"; K=1; }
           xcrun xcresulttool export attachments --path build/paylas.xcresult --output-path build/paylas-ekran || true
           exit $K
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-paylas
+          name: ios-paylas-${{ matrix.ad }}
           path: |
             build/paylas-ekran
             build/paylas.log

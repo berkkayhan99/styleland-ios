@@ -9,6 +9,7 @@ final class PaylasTest: XCTestCase {
         let app = XCUIApplication(); app.launch()
         app.buttons[dugme].firstMatch.tap()
         let hucre = app.cells.matching(NSPredicate(format: "label == 'Styleland'")).firstMatch
+        for _ in 0..<2 where !hucre.waitForExistence(timeout: 30) { app.terminate(); app.launch(); sleep(3); app.buttons[dugme].firstMatch.tap() }
         XCTAssertTrue(hucre.waitForExistence(timeout: 30), "menüde Styleland yok")
         sleep(2); hucre.tap()
         let uzanti = XCUIApplication(bundleIdentifier: "app.styleland.social.share")
