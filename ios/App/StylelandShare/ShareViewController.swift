@@ -15,8 +15,8 @@ final class ShareViewController: UIViewController {
         "ru": ["Готово для корзины", "Откройте Styleland, и этот товар появится в корзине. Без вашего подтверждения ничего не сохраняется.", "Готово", "Не удалось прочитать ссылку. Скопируйте ссылку на товар и вставьте её в корзину Styleland."],
         "ar": ["جاهز للسلة", "افتح Styleland وستجد هذا المنتج في سلتك. لن يُحفظ شيء قبل تأكيدك.", "تم", "تعذّرت قراءة الرابط. انسخ رابط المنتج والصقه في سلتك في Styleland."],
     ]
-    private let bordo = UIColor(red: 0x6B / 255, green: 0x14 / 255, blue: 0x2C / 255, alpha: 1)
-    private let krem = UIColor(red: 0xFA / 255, green: 0xF6 / 255, blue: 0xF0 / 255, alpha: 1)
+    private let bordo = UIColor(red: 0x68 / 255, green: 0x13 / 255, blue: 0x2C / 255, alpha: 1)
+    private let krem = UIColor(red: 0xF9 / 255, green: 0xF5 / 255, blue: 0xEF / 255, alpha: 1)
     private let heading = UILabel()
     private let message = UILabel()
     private let button = UIButton(type: .system)

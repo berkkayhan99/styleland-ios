@@ -1,10 +1,15 @@
 import Foundation
 import Security
+import os
 
 /// Paylaş menüsünden gelen ve henüz açılmamış bağlantı. Uzantı yazar, uygulama ilk açılışta okuyup siler.
 /// Apple paylaşım uzantısının uygulamayı açmasına izin vermediği için ortak anahtar zinciri kullanılır
 /// (ek izin istemez, cihazdan çıkmaz). Bir günden eski bağlantı yok sayılır.
 enum PendingShare {
+    #if DEBUG
+    static func log(_ s: String) { Logger(subsystem: "styleland", category: "paylas").notice("PAYLAS_AC \(s, privacy: .public)") }
+    #endif
+
     private static var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: "styleland.paylas",
@@ -20,7 +25,7 @@ enum PendingShare {
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let status = SecItemAdd(q as CFDictionary, nil)
         #if DEBUG
-        NSLog("PAYLAS_AC kayıt %d", status)
+        log("kayıt \(status)")
         #endif
         return status == errSecSuccess
     }

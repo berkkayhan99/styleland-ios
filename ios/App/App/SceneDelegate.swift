@@ -50,7 +50,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let webView = (window?.rootViewController as? CAPBridgeViewController)?.webView,
               let text = PendingShare.take(), let url = Self.cartURL(text) else { return }
         #if DEBUG
-        NSLog("PAYLAS_AC sepet %@", url.absoluteString)
+        PendingShare.log("sepet \(url.absoluteString)")
         #endif
         webView.load(URLRequest(url: url))
     }

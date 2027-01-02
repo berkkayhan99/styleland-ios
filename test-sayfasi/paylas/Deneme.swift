@@ -25,7 +25,7 @@ final class PaylasTest: XCTestCase {
         tamam?.tap(); sleep(2)
         sl.activate()
         XCTAssertTrue(sl.wait(for: .runningForeground, timeout: 25), "Styleland açılmadı")
-        sleep(25)
+        sleep(60)
         ek("sonuc-\(dugme)")
     }
     func ek(_ ad: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = ad; a.lifetime = .keepAlways; add(a) }
