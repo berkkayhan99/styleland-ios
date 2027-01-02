@@ -151,6 +151,7 @@ jobs:
           xcodebuild test -project test-sayfasi/paylas/Paylas.xcodeproj -scheme Paylas -destination "id=$UDID" -derivedDataPath build/paylas -resultBundlePath build/paylas.xcresult CODE_SIGNING_ALLOWED=NO > build/paylas.log 2>&1
           K=$?
           grep -E "error:|PAYLAS_|Test Case|Executed|TEST (FAILED|SUCCEEDED)" build/paylas.log | cut -c1-2500 | head -n 60
+          xcrun simctl spawn "$UDID" log show --last 12m --style compact --predicate 'eventMessage CONTAINS "PAYLAS_AC"' | tail -n 6 || true
           xcrun xcresulttool export attachments --path build/paylas.xcresult --output-path build/paylas-ekran || true
           exit $K
       - uses: actions/upload-artifact@v4

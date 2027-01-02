@@ -1,6 +1,7 @@
 // App Store incelemesine gönderme (App Store Connect API). SEND != "true" ise yalnız okur ve durumu yazar.
 // Bu deponun günlükleri HERKESE AÇIKTIR: inceleme notu, demo hesabı ve gizli değerler ASLA yazdırılmaz.
 import crypto from "node:crypto";
+import fs from "node:fs";
 
 const APP_ID = "6850149667";
 const { APP_STORE_CONNECT_ISSUER_ID: iss, APP_STORE_CONNECT_KEY_IDENTIFIER: kid, APP_STORE_CONNECT_PRIVATE_KEY: pem, VERSION, BUILD, SEND, ONLY_SAVE } = process.env;
@@ -132,8 +133,8 @@ console.log(`yapı bağlandı: ${BUILD}`);
 
 // 2b) "Bu sürümdeki yenilikler" (ilk sürümde alan yoktur; güncellemede zorunlu)
 const NEWS = {
-  tr: "• Sesli aramada kilit tuşu görüşmeyi artık kapatmaz; görüşme yalnız Bitir'e basınca biter.\n• Bağlantı zayıfken sayfa sessizce yeniden denenir, internet gelince kaldığın yerden açılır.\n• Yeni sürüm çıktığında uygulama haber verir.\n• Hata düzeltmeleri ve iyileştirmeler.",
-  en: "• The lock button no longer ends a voice call; calls end only when you tap End.\n• On a weak connection pages retry quietly and reopen where you left off.\n• The app lets you know when a new version is available.\n• Bug fixes and improvements.",
+  tr: "• Paylaş menüsünde Styleland: bir mağazada ya da Safari'de Paylaş'a, sonra Styleland'e dokun, ürün sepetinde açılsın.\n• Hata düzeltmeleri ve iyileştirmeler.",
+  en: "• Styleland in the share menu: tap Share in a store app or Safari, choose Styleland and the item opens in your cart.\n• Bug fixes and improvements.",
 };
 const locs = (await api("GET", `/v1/appStoreVersions/${v.id}/appStoreVersionLocalizations?limit=50`)).data;
 if (!locs.length) throw new Error("sürümün mağaza metni yok");
@@ -167,7 +168,7 @@ for (const l of (await api("GET", `/v1/appInfos/${openInfo.id}/appInfoLocalizati
 }
 
 // 2d) İngilizce mağaza sayfası (en-GB: Türkiye dahil çoğu ülkede ikinci mağaza dili, anahtar kelimeleri orada da aranır).
-// Ekran görüntüsü verilmez: Apple birincil dildekini (Türkçe) gösterir.
+// Ekran görüntüleri magaza-en/ klasöründen yüklenir (aşağıda).
 const EN = {
   "name": "Styleland: Closet & Outfits",
   "subtitle": "Dupe Finder & Virtual Try-On",
@@ -190,7 +191,42 @@ if ([...EN.name].length > 30 || [...EN.subtitle].length > 30 || [...EN.keywords]
   const verLocs = (await api("GET", `/v1/appStoreVersions/${v.id}/appStoreVersionLocalizations?limit=50`)).data;
   const { supportUrl, marketingUrl } = trOf(verLocs);
   await upsert("appStoreVersionLocalizations", "appStoreVersions", v.id, verLocs, { description: EN.description, keywords: EN.keywords, whatsNew: NEWS.en, ...(supportUrl ? { supportUrl } : {}), ...(marketingUrl ? { marketingUrl } : {}) });
+  await enShots(v.id, LOC);
   console.log(`İngilizce mağaza sayfası: "${EN.name}", "${EN.subtitle}", anahtar kelimeler ${EN.keywords}`);
+}
+
+/** İngilizce ekran görüntüleri: Türkçe sayfadaki ekran boyutu grubuna, dosya adı sırasıyla. Aynı dosyalar zaten varsa dokunmaz. */
+async function enShots(versionId, locale) {
+  const dir = new URL("../magaza-en/", import.meta.url);
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((x) => /\.png$/.test(x)).sort() : [];
+  if (!files.length) throw new Error("magaza-en/ boş: İngilizce ekran görüntüsü yok");
+  const ls = (await api("GET", `/v1/appStoreVersions/${versionId}/appStoreVersionLocalizations?limit=50`)).data;
+  const setsOf = async (l) => (await api("GET", `/v1/appStoreVersionLocalizations/${l.id}/appScreenshotSets?limit=20`)).data;
+  const en = ls.find((x) => x.attributes.locale === locale), tr = ls.find((x) => x.attributes.locale.startsWith("tr"));
+  const type = (await setsOf(tr)).map((x) => x.attributes.screenshotDisplayType).find((t) => t === "APP_IPHONE_61") ?? "APP_IPHONE_61";
+  let set = (await setsOf(en)).find((x) => x.attributes.screenshotDisplayType === type);
+  if (!set) set = (await api("POST", "/v1/appScreenshotSets", { data: { type: "appScreenshotSets", attributes: { screenshotDisplayType: type }, relationships: { appStoreVersionLocalization: { data: { type: "appStoreVersionLocalizations", id: en.id } } } } })).data;
+  const shots = async () => (await api("GET", `/v1/appScreenshotSets/${set.id}/appScreenshots?limit=20`)).data;
+  const have = new Set((await shots()).map((x) => x.attributes.fileName));
+  for (const name of files.filter((x) => !have.has(x))) {
+    const buf = fs.readFileSync(new URL(name, dir));
+    const r = (await api("POST", "/v1/appScreenshots", { data: { type: "appScreenshots", attributes: { fileName: name, fileSize: buf.length }, relationships: { appScreenshotSet: { data: { type: "appScreenshotSets", id: set.id } } } } })).data;
+    for (const op of r.attributes.uploadOperations) {
+      const u = await fetch(op.url, { method: op.method, headers: Object.fromEntries(op.requestHeaders.map((h) => [h.name, h.value])), body: buf.subarray(op.offset, op.offset + op.length) });
+      if (!u.ok) throw new Error(`ekran görüntüsü yüklenemedi: ${name} → ${u.status}`);
+    }
+    await api("PATCH", `/v1/appScreenshots/${r.id}`, { data: { type: "appScreenshots", id: r.id, attributes: { uploaded: true, sourceFileChecksum: crypto.createHash("md5").update(buf).digest("hex") } } });
+  }
+  let all = [];
+  for (let i = 0; i < 20; i++) {
+    all = await shots();
+    const bad = all.find((x) => x.attributes.assetDeliveryState?.state === "FAILED");
+    if (bad) throw new Error(`ekran görüntüsü reddedildi: ${bad.attributes.fileName} ${(bad.attributes.assetDeliveryState.errors ?? []).map((e) => e.code).join(",")}`);
+    if (all.every((x) => x.attributes.assetDeliveryState?.state === "COMPLETE")) break;
+    await sleep(6_000);
+  }
+  if (!all.every((x) => x.attributes.assetDeliveryState?.state === "COMPLETE")) throw new Error("ekran görüntüleri işlenmedi");
+  console.log(`İngilizce ekran görüntüleri (${type}): ${all.map((x) => x.attributes.fileName).join(", ")}`);
 }
 
 // 3) inceleme notuna ek (içerik yazdırılmaz)

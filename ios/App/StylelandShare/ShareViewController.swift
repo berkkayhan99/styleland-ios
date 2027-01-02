@@ -14,7 +14,7 @@ final class ShareViewController: UIViewController {
         started = true
         Task { @MainActor in
             let text = await sharedText()
-            guard !text.isEmpty, text.count <= 4000, let url = Self.appURL(text), openApp(url) else {
+            guard !text.isEmpty, text.count <= 4000, let url = Self.appURL(text), await openApp(url) else {
                 extensionContext?.cancelRequest(withError: CocoaError(.userCancelled))
                 return
             }
@@ -49,15 +49,11 @@ final class ShareViewController: UIViewController {
         return c.url
     }
 
-    private func openApp(_ url: URL) -> Bool {
-        var responder: UIResponder? = self
-        while let r = responder {
-            if let app = r as? UIApplication {
-                app.open(url, options: [:], completionHandler: nil)
-                return true
-            }
-            responder = r.next
-        }
-        return false
+    /// Uzantılara açık olan tek resmi yol (NSExtensionContext.open). Sistem izin vermezse false döner.
+    private func openApp(_ url: URL) async -> Bool {
+        guard let ctx = extensionContext else { return false }
+        let ok = await withCheckedContinuation { c in ctx.open(url) { c.resume(returning: $0) } }
+        NSLog("PAYLAS_AC %@", ok ? "evet" : "hayir")
+        return ok
     }
 }
